@@ -3,6 +3,17 @@
   publish = "dist"
   functions = "netlify/functions"
 
+[dev]
+  # Explicit npm command — without this, Netlify CLI sees bun.lock and tries
+  # "bun run dev" (fails if Bun isn't installed on Windows).
+  command = "npm run dev"
+  framework = "#custom"
+  # Vite is configured to listen on 8080 (vite.config.ts server.port),
+  # not the default 5173 the CLI assumes for Vite.
+  targetPort = 8080
+  port = 8888
+  autoLaunch = false
+
 [functions]
   node_bundler = "esbuild"
 
