@@ -1,0 +1,131 @@
+/* ============================================================
+   INVENITY animation utilities - additive layer on index.css.
+   Reference language: composites.archi (brutalist-editorial,
+   single accent, scroll-driven) recolored to Obsidian & Gold.
+   ============================================================ */
+
+/* ---- Scroll reveal (used by components/anim/Reveal.tsx) ---- */
+.anim-reveal {
+  opacity: 0;
+  transform: translateY(26px);
+  transition:
+    opacity 0.7s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.7s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: opacity, transform;
+}
+.anim-reveal.is-revealed {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+/* ---- Editorial hover zoom (photo/card media) ---- */
+.anim-zoom {
+  overflow: hidden;
+}
+.anim-zoom > img,
+.anim-zoom > .anim-zoom-target {
+  transition: transform 0.9s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+.anim-zoom:hover > img,
+.anim-zoom:hover > .anim-zoom-target {
+  transform: scale(1.06);
+}
+
+/* ---- Diagonal arrow chip (the NE box from the reference site) ---- */
+.anim-arrow {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border: 1px solid hsl(var(--accent) / 0.45);
+  border-radius: 0.75rem;
+  color: hsl(var(--accent));
+  overflow: hidden;
+  transition: background-color 0.35s ease, border-color 0.35s ease;
+}
+.anim-arrow::after {
+  content: "\2197";
+  font-size: 1.05rem;
+  line-height: 1;
+  transform: translate(-3px, 3px);
+  opacity: 0.85;
+  transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.anim-arrow:hover {
+  background-color: hsl(var(--accent) / 0.12);
+  border-color: hsl(var(--accent) / 0.9);
+}
+.anim-arrow:hover::after {
+  transform: translate(0, 0);
+}
+
+/* ---- Gold frame sweep on cards (border lights up clockwise) ---- */
+.anim-frame {
+  position: relative;
+}
+.anim-frame::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  background: conic-gradient(
+    from var(--frame-angle, 0deg),
+    transparent 0deg,
+    hsl(var(--accent) / 0.85) 40deg,
+    transparent 80deg,
+    transparent 360deg
+  );
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  opacity: 0;
+  transition: opacity 0.4s ease;
+  pointer-events: none;
+}
+.anim-frame:hover::before {
+  opacity: 1;
+  animation: anim-frame-spin 2.6s linear infinite;
+}
+@property anim-frame-angle {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+@keyframes anim-frame-spin {
+  to {
+    --frame-angle: 360deg;
+  }
+}
+
+/* ---- Big number / stat underline draw ---- */
+.anim-underline {
+  background-image: linear-gradient(hsl(var(--accent)), hsl(var(--accent)));
+  background-repeat: no-repeat;
+  background-position: 0 100%;
+  background-size: 0% 2px;
+  transition: background-size 0.6s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.anim-underline:hover {
+  background-size: 100% 2px;
+}
+
+/* ---- Reduced motion: settle everything ---- */
+@media (prefers-reduced-motion: reduce) {
+  .anim-reveal {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
+  .anim-zoom:hover > img,
+  .anim-zoom:hover > .anim-zoom-target {
+    transform: none;
+  }
+  .anim-frame:hover::before {
+    animation: none;
+  }
+}
