@@ -6,8 +6,11 @@ import { motion } from "framer-motion";
 import { Link } from "react-router-dom";
 import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
-import { Logo } from "@/components/Logo";
+import { NeuronBulb } from "@/components/NeuronBulb";
 import Particles from "@/components/vfx/Particles";
+import GoldContours from "@/components/anim/GoldContours";
+import ParallaxHeading from "@/components/anim/ParallaxHeading";
+import ScrollPin, { ScrollPinPanel } from "@/components/anim/ScrollPin";
 import { fetchJson, type SiteStats } from "@/lib/api";
 import { useAuth } from "@/hooks/useAuth";
 
@@ -20,7 +23,7 @@ const features = [
   {
     icon: Network,
     title: "Connect with Inventors",
-    desc: "Join The Network — a feed, profiles, and direct messages built for the inventor community.",
+    desc: "Join The Network \u2014 a feed, profiles, and direct messages built for the inventor community.",
   },
   {
     icon: Brain,
@@ -30,7 +33,7 @@ const features = [
   {
     icon: Trophy,
     title: "Spark Arena",
-    desc: "Battle ideas head-to-head. The community votes — best inventions rise to the top of the leaderboard.",
+    desc: "Battle ideas head-to-head. The community votes - best inventions rise to the top of the leaderboard.",
   },
 ];
 
@@ -62,15 +65,17 @@ export default function Index() {
 
       {/* ================= HERO ================= */}
       <section className="relative overflow-hidden bg-gradient-hero">
-        {/* interactive antigravity particles — they drift and dodge the cursor */}
+        {/* interactive antigravity particles - gold dust that dodges the cursor */}
         <Particles
           className="absolute inset-0"
-          particleColors={["#5B8CFF", "#F5C242", "#8FB3FF"]}
+          particleColors={["#F5C242", "#FFE29A", "#ffffff"]}
           particleCount={90}
           speed={0.35}
           particleBaseSize={70}
           moveParticlesOnHover
         />
+        {/* sweeping topographic contour arcs - the editorial signature layer */}
+        <GoldContours className="absolute inset-0 opacity-80" />
         <div className="absolute inset-0 starfield pointer-events-none opacity-70" />
         <div className="absolute inset-0 bg-gradient-mesh pointer-events-none" />
 
@@ -92,16 +97,16 @@ export default function Index() {
                 <span className="gold-text">Inspire.</span>
               </h1>
               <p className="mt-6 max-w-xl text-lg leading-relaxed text-muted-foreground md:text-xl">
-                Invenity is the home for breakthrough thinkers. Share your inventions, find collaborators, get AI-powered feedback, and bring world-changing ideas to life — together.
+                Invenity is the home for breakthrough thinkers. Share your inventions, find collaborators, get AI-powered feedback, and bring world-changing ideas to life &mdash; together.
               </p>
               <div className="mt-10 flex flex-wrap gap-4">
                 <Button asChild size="lg" className="btn-shine gap-2 rounded-full bg-gradient-primary px-8 text-base font-bold glow-shadow hover:opacity-90">
                   {user ? (
-                    <Link to="/post">
+                    <Link to="/post" data-cursor="Start creating">
                       Post Your Idea <ArrowRight className="h-4 w-4" />
                     </Link>
                   ) : (
-                    <Link to="/auth">
+                    <Link to="/auth" data-cursor="Let's build">
                       Join Invenity <ArrowRight className="h-4 w-4" />
                     </Link>
                   )}
@@ -112,7 +117,7 @@ export default function Index() {
                   variant="outline"
                   className="rounded-full border-accent/50 px-8 text-base font-semibold text-accent transition-smooth hover:border-accent hover:bg-accent/10 hover:text-accent hover:glow-gold"
                 >
-                  <Link to="/browse">
+                  <Link to="/browse" data-cursor="Browse inventions">
                     <Lightbulb className="h-4 w-4" /> Explore Inventions
                   </Link>
                 </Button>
@@ -131,76 +136,15 @@ export default function Index() {
               </div>
             </motion.div>
 
-            {/* Antigravity orbital system */}
+            {/* The living emblem - bulb only, neurons firing */}
             <motion.div
               initial={{ opacity: 0, scale: 0.9 }}
               animate={{ opacity: 1, scale: 1 }}
               transition={{ duration: 0.9, delay: 0.2, ease: [0.22, 1, 0.36, 1] }}
               className="relative flex items-center justify-center"
             >
-              <div className="absolute inset-0 scale-150 bg-glow-radial blur-3xl" />
-              <div className="relative aspect-square w-full max-w-md">
-                {/* orbital rings */}
-                <motion.div
-                  className="absolute inset-0 rounded-full border border-primary/25"
-                  animate={{ rotate: 360 }}
-                  transition={{ duration: 30, repeat: Infinity, ease: "linear" }}
-                />
-                <motion.div
-                  className="absolute inset-8 rounded-full border border-accent/35 border-dashed"
-                  animate={{ rotate: -360 }}
-                  transition={{ duration: 24, repeat: Infinity, ease: "linear" }}
-                />
-
-                {/* orbiting invention icons */}
-                {[
-                  { Icon: Lightbulb, angle: 0, delay: 0 },
-                  { Icon: Brain, angle: 72, delay: 0.4 },
-                  { Icon: Zap, angle: 144, delay: 0.8 },
-                  { Icon: Rocket, angle: 216, delay: 1.2 },
-                  { Icon: Network, angle: 288, delay: 1.6 },
-                ].map(({ Icon, angle, delay }, i) => (
-                  <div
-                    key={i}
-                    className="absolute left-1/2 top-1/2 -ml-6 -mt-6"
-                    style={{ transform: `rotate(${angle}deg) translateY(-180px) rotate(-${angle}deg)` }}
-                  >
-                    <motion.div
-                      animate={{ y: [0, -10, 0] }}
-                      transition={{ duration: 3.2, repeat: Infinity, delay, ease: "easeInOut" }}
-                      className="card-lift flex h-12 w-12 items-center justify-center rounded-2xl border border-primary/30 bg-card/80 text-primary backdrop-blur-md"
-                    >
-                      <Icon className="h-5 w-5" />
-                    </motion.div>
-                  </div>
-                ))}
-
-                {/* center emblem */}
-                <motion.div
-                  className="absolute inset-0 flex items-center justify-center"
-                  animate={{ y: [0, -12, 0] }}
-                  transition={{ duration: 6, repeat: Infinity, ease: "easeInOut" }}
-                >
-                  <div className="animate-invenity-pulse bg-glow-radial rounded-full p-20">
-                    <Logo showText={false} size="lg" />
-                  </div>
-                </motion.div>
-
-                {/* gold spark particles */}
-                {[...Array(8)].map((_, i) => (
-                  <motion.div
-                    key={`spark-${i}`}
-                    className="absolute h-1.5 w-1.5 rounded-full bg-accent"
-                    style={{ left: `${18 + i * 9}%`, top: `${12 + (i % 3) * 28}%` }}
-                    animate={{
-                      opacity: [0, 1, 0],
-                      scale: [0, 1.6, 0],
-                      y: [0, -24, -48],
-                    }}
-                    transition={{ duration: 2.8, repeat: Infinity, delay: i * 0.35, ease: "easeOut" }}
-                  />
-                ))}
-              </div>
+              <div className="absolute inset-0 scale-150 bg-glow-radial blur-3xl" aria-hidden="true" />
+              <NeuronBulb />
             </motion.div>
           </div>
         </div>
@@ -237,7 +181,7 @@ export default function Index() {
                 className="animate-antigravity h-full"
                 style={{ animationDelay: `${i * 1.2}s` }}
               >
-                <Card className="card-lift group h-full cursor-default bg-card/70 p-6 backdrop-blur-sm">
+                <Card className="card-lift anim-frame group h-full cursor-default bg-card/70 p-6 backdrop-blur-sm">
                   <div className="mb-4 inline-flex h-12 w-12 items-center justify-center rounded-xl border border-accent/30 bg-accent/10 text-accent transition-smooth group-hover:scale-110 group-hover:glow-gold">
                     <f.icon className="h-6 w-6" />
                   </div>
@@ -250,39 +194,43 @@ export default function Index() {
         </div>
       </section>
 
-      {/* ================= HOW IT WORKS ================= */}
-      <section className="relative px-4 py-20 md:px-6 md:py-28">
-        <div className="absolute inset-0 bg-gradient-mesh opacity-50 pointer-events-none" />
-        <div className="relative mx-auto max-w-7xl">
-          <motion.div
-            initial={{ opacity: 0, y: 24 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true, margin: "-80px" }}
-            transition={{ duration: 0.7 }}
-            className="mx-auto mb-16 max-w-2xl text-center"
-          >
-            <h2 className="text-3xl font-bold md:text-5xl">
-              From idea to impact in <span className="gradient-text">3 steps</span>
-            </h2>
-          </motion.div>
-          <div className="grid gap-8 md:grid-cols-3">
-            {steps.map((s, i) => (
-              <motion.div
-                key={s.num}
-                initial={{ opacity: 0, y: 24 }}
-                whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true, margin: "-60px" }}
-                transition={{ duration: 0.55, delay: i * 0.15 }}
-                className="text-center"
-              >
-                <div className="mb-4 text-6xl font-bold text-shine">{s.num}</div>
-                <h3 className="mb-2 text-xl font-bold">{s.title}</h3>
-                <p className="text-muted-foreground">{s.desc}</p>
-              </motion.div>
-            ))}
-          </div>
+      {/* ================= HOW IT WORKS - pinned horizontal story ================= */}
+      <section className="relative">
+        <div className="absolute inset-0 bg-gradient-mesh opacity-40 pointer-events-none" />
+        <div className="relative mx-auto max-w-7xl px-4 pb-4 pt-20 md:px-6 md:pt-28">
+          <ParallaxHeading text="From idea to impact" className="text-center" />
+          <p className="mx-auto -mt-4 max-w-md text-center text-sm uppercase tracking-[0.2em] text-muted-foreground">
+            Keep scrolling &mdash; the journey slides sideways
+          </p>
         </div>
+        <ScrollPin label="Step by step">
+          {steps.map((s, i) => (
+            <ScrollPinPanel key={s.num}>
+              <div className="mb-6 flex items-center justify-between">
+                <span className="text-7xl font-bold text-shine">{s.num}</span>
+                <span className="anim-arrow" aria-hidden="true" />
+              </div>
+              <h3 className="mb-3 text-2xl font-bold">{s.title}</h3>
+              <p className="text-lg leading-relaxed text-muted-foreground">{s.desc}</p>
+              {i === steps.length - 1 && (
+                <Button
+                  asChild
+                  className="mt-8 w-fit gap-2 rounded-full bg-gradient-gold px-6 font-bold text-[hsl(228_60%_6%)] glow-gold hover:opacity-90"
+                >
+                  <Link to="/post" data-cursor="Post your idea">
+                    Start now <ArrowRight className="h-4 w-4" />
+                  </Link>
+                </Button>
+              )}
+            </ScrollPinPanel>
+          ))}
+        </ScrollPin>
       </section>
+
+      {/* ================= GIANT PARALLAX STRIP ================= */}
+      <div className="relative overflow-hidden border-y border-border/40">
+        <ParallaxHeading text="Makers of tomorrow" />
+      </div>
 
       {/* ================= CTA ================= */}
       <section className="px-4 py-20 md:px-6 md:py-28">
@@ -309,12 +257,12 @@ export default function Index() {
                 </p>
                 <div className="flex flex-wrap justify-center gap-4">
                   <Button asChild size="lg" className="btn-shine gap-2 rounded-full bg-gradient-gold px-8 text-base font-bold text-[hsl(228_60%_6%)] glow-gold hover:opacity-90">
-                    <Link to="/auth">
+                    <Link to="/auth" data-cursor="Join free">
                       Create your account <Zap className="h-4 w-4" />
                     </Link>
                   </Button>
                   <Button asChild size="lg" variant="outline" className="rounded-full border-accent/50 px-8 text-base font-semibold text-accent hover:border-accent hover:bg-accent/10 hover:text-accent">
-                    <Link to="/ai-brainstorm">Try AI Brainstorm</Link>
+                    <Link to="/ai-brainstorm" data-cursor="Ask the AI">Try AI Brainstorm</Link>
                   </Button>
                 </div>
               </div>
