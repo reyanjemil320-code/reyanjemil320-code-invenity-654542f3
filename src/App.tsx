@@ -5,6 +5,7 @@ import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ThemeProvider } from "@/components/theme-provider";
 import { AuthProvider } from "@/hooks/useAuth";
+import CursorFollower from "@/components/anim/CursorFollower";
 
 import Index from "./pages/Index";
 import Auth from "./pages/Auth";
@@ -33,6 +34,7 @@ const App = () => (
         <TooltipProvider>
           <Toaster />
           <Sonner />
+          <CursorFollower />
           <BrowserRouter>
             <Routes>
               <Route path="/" element={<Index />} />
