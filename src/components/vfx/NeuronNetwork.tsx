@@ -61,8 +61,18 @@ function synapsePath(
 /**
  * Renders the neural field. All animation is SMIL — the browser composites it
  * off the main thread, and we skip it entirely for prefers-reduced-motion.
+ *
+ * `fit` mirrors SVG preserveAspectRatio: "meet" fits the whole constellation
+ * inside the box (hero), "slice" covers the box and bleeds off the edges
+ * (section backgrounds).
  */
-export function NeuronNetwork({ className = "" }: { className?: string }) {
+export function NeuronNetwork({
+  className = "",
+  fit = "meet",
+}: {
+  className?: string;
+  fit?: "meet" | "slice";
+}) {
   const [reduced, setReduced] = useState(false);
 
   useEffect(() => {
@@ -76,7 +86,7 @@ export function NeuronNetwork({ className = "" }: { className?: string }) {
   return (
     <svg
       viewBox="0 0 600 600"
-      preserveAspectRatio="xMidYMid meet"
+      preserveAspectRatio={fit === "slice" ? "xMidYMid slice" : "xMidYMid meet"}
       className={className}
       aria-hidden="true"
     >
