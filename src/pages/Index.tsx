@@ -249,6 +249,8 @@ export default function Index() {
           >
             <Card className="relative overflow-hidden border-accent/30 p-10 text-center elegant-shadow md:p-16">
               <div className="absolute inset-0 bg-gradient-primary opacity-[0.06] pointer-events-none" />
+              {/* the hero's neural constellation, echoed faintly at the close */}
+              <NeuronNetwork fit="slice" className="pointer-events-none absolute inset-0 h-full w-full opacity-40" />
               <div className="absolute inset-0 starfield opacity-50 pointer-events-none" />
               <div className="pointer-events-none absolute -top-24 right-1/4 h-56 w-56 rounded-full bg-accent/15 blur-3xl animate-blob" />
               <div className="relative">
