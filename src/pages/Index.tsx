@@ -8,6 +8,7 @@ import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
 import { Logo } from "@/components/Logo";
 import Particles from "@/components/vfx/Particles";
+import { NeuronNetwork } from "@/components/vfx/NeuronNetwork";
 import { fetchJson, type SiteStats } from "@/lib/api";
 import { useAuth } from "@/hooks/useAuth";
 
@@ -131,7 +132,7 @@ export default function Index() {
               </div>
             </motion.div>
 
-            {/* Antigravity orbital system */}
+            {/* The lone bulb — fed by a living neural constellation */}
             <motion.div
               initial={{ opacity: 0, scale: 0.9 }}
               animate={{ opacity: 1, scale: 1 }}
@@ -139,67 +140,20 @@ export default function Index() {
               className="relative flex items-center justify-center"
             >
               <div className="absolute inset-0 scale-150 bg-glow-radial blur-3xl" />
-              <div className="relative aspect-square w-full max-w-md">
-                {/* orbital rings */}
-                <motion.div
-                  className="absolute inset-0 rounded-full border border-primary/25"
-                  animate={{ rotate: 360 }}
-                  transition={{ duration: 30, repeat: Infinity, ease: "linear" }}
-                />
-                <motion.div
-                  className="absolute inset-8 rounded-full border border-accent/35 border-dashed"
-                  animate={{ rotate: -360 }}
-                  transition={{ duration: 24, repeat: Infinity, ease: "linear" }}
-                />
+              <div className="relative aspect-square w-full max-w-md md:max-w-lg">
+                {/* golden synapses travelling from node to node */}
+                <NeuronNetwork className="absolute inset-0 h-full w-full" />
 
-                {/* orbiting invention icons */}
-                {[
-                  { Icon: Lightbulb, angle: 0, delay: 0 },
-                  { Icon: Brain, angle: 72, delay: 0.4 },
-                  { Icon: Zap, angle: 144, delay: 0.8 },
-                  { Icon: Rocket, angle: 216, delay: 1.2 },
-                  { Icon: Network, angle: 288, delay: 1.6 },
-                ].map(({ Icon, angle, delay }, i) => (
-                  <div
-                    key={i}
-                    className="absolute left-1/2 top-1/2 -ml-6 -mt-6"
-                    style={{ transform: `rotate(${angle}deg) translateY(-180px) rotate(-${angle}deg)` }}
-                  >
-                    <motion.div
-                      animate={{ y: [0, -10, 0] }}
-                      transition={{ duration: 3.2, repeat: Infinity, delay, ease: "easeInOut" }}
-                      className="card-lift flex h-12 w-12 items-center justify-center rounded-2xl border border-primary/30 bg-card/80 text-primary backdrop-blur-md"
-                    >
-                      <Icon className="h-5 w-5" />
-                    </motion.div>
-                  </div>
-                ))}
-
-                {/* center emblem */}
+                {/* center emblem — only the icon, breathing, no tracks */}
                 <motion.div
                   className="absolute inset-0 flex items-center justify-center"
-                  animate={{ y: [0, -12, 0] }}
+                  animate={{ y: [0, -10, 0] }}
                   transition={{ duration: 6, repeat: Infinity, ease: "easeInOut" }}
                 >
-                  <div className="animate-invenity-pulse bg-glow-radial rounded-full p-20">
-                    <Logo showText={false} size="lg" />
+                  <div className="animate-invenity-pulse bg-glow-radial rounded-full p-12 md:p-16">
+                    <Logo showText={false} size="xl" />
                   </div>
                 </motion.div>
-
-                {/* gold spark particles */}
-                {[...Array(8)].map((_, i) => (
-                  <motion.div
-                    key={`spark-${i}`}
-                    className="absolute h-1.5 w-1.5 rounded-full bg-accent"
-                    style={{ left: `${18 + i * 9}%`, top: `${12 + (i % 3) * 28}%` }}
-                    animate={{
-                      opacity: [0, 1, 0],
-                      scale: [0, 1.6, 0],
-                      y: [0, -24, -48],
-                    }}
-                    transition={{ duration: 2.8, repeat: Infinity, delay: i * 0.35, ease: "easeOut" }}
-                  />
-                ))}
               </div>
             </motion.div>
           </div>

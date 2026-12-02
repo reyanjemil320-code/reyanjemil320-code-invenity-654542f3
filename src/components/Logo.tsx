@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 
 interface LogoProps {
   showText?: boolean;
-  size?: "sm" | "md" | "lg";
+  size?: "sm" | "md" | "lg" | "xl";
 }
 
 /**
@@ -18,6 +18,7 @@ export const Logo = forwardRef<HTMLButtonElement, LogoProps>(
       sm: { svg: "h-7 w-7", text: "text-base" },
       md: { svg: "h-9 w-9", text: "text-xl" },
       lg: { svg: "h-14 w-14", text: "text-2xl" },
+      xl: { svg: "h-32 w-32", text: "text-4xl" },
     };
 
     return (
