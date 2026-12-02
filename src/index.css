@@ -268,11 +268,24 @@
   }
   .link-gold:hover::after { width: 100%; }
 
-  /* Divider with center spark */
+  /* Divider — a golden synapse fires across it */
   .divider-gold {
     position: relative;
     height: 1px;
     background: linear-gradient(90deg, transparent, hsl(var(--accent) / 0.4), transparent);
+  }
+  .divider-gold::after {
+    content: "";
+    position: absolute;
+    top: -1.5px;
+    left: 0;
+    width: 72px;
+    height: 4px;
+    border-radius: 999px;
+    background: linear-gradient(90deg, transparent, #F5C542, transparent);
+    opacity: 0;
+    animation: divider-sweep 5.5s linear infinite;
+    pointer-events: none;
   }
 }
 
@@ -315,6 +328,14 @@
   100% { opacity: 1; transform: translateY(0); }
 }
 
+/* A pulse of golden light travelling along a divider */
+@keyframes divider-sweep {
+  0% { left: -72px; opacity: 0; }
+  10% { opacity: 1; }
+  88% { opacity: 1; }
+  100% { left: 100%; opacity: 0; }
+}
+
 .animate-invenity-pulse { animation: invenity-pulse 3s ease-in-out infinite; }
 .animate-float { animation: float 6s ease-in-out infinite; }
 .animate-antigravity { animation: antigravity 7s ease-in-out infinite; }
@@ -334,6 +355,11 @@
   .btn-shine::after {
     animation: none !important;
     transition: none !important;
+  }
+
+  .divider-gold::after {
+    animation: none !important;
+    opacity: 0 !important;
   }
 }
 
