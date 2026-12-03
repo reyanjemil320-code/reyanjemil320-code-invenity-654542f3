@@ -4,7 +4,7 @@
  * seamlessly and stand still under prefers-reduced-motion.
  */
 
-const ROW_ONE = ["Join us", "Vote on ideas", "Collaborate", "Build the future"];
+const ROW_ONE = ["Share your genius", "Vote on ideas", "Collaborate", "Build the future"];
 const ROW_TWO = ["Inventor's club", "The Network", "Spark Arena", "AI Brainstorm"];
 
 function TickerRow({
