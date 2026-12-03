@@ -7,6 +7,7 @@ import { Link } from "react-router-dom";
 import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
 import { NeuronBulb } from "@/components/NeuronBulb";
+import Marquee from "@/components/Marquee";
 import Particles from "@/components/vfx/Particles";
 import GoldContours from "@/components/anim/GoldContours";
 import ParallaxHeading from "@/components/anim/ParallaxHeading";
@@ -37,10 +38,26 @@ const features = [
   },
 ];
 
+// The horizontal story panels - exactly the trio from the reference video.
 const steps = [
-  { num: "01", title: "Sign up", desc: "Create your inventor profile in under a minute." },
-  { num: "02", title: "Share an idea", desc: "Post your invention with photos, videos, and details." },
-  { num: "03", title: "Connect & grow", desc: "Get feedback, collaborators, and recognition." },
+  {
+    num: "01",
+    icon: Network,
+    title: "The Network",
+    desc: "A feed built for inventors. Follow sparks, comment on prototypes, and message collaborators directly.",
+  },
+  {
+    num: "02",
+    icon: Zap,
+    title: "Spark Arena",
+    desc: "Two ideas enter, one spark flies. Vote in live idea battles and climb the inventor leaderboard.",
+  },
+  {
+    num: "03",
+    icon: Brain,
+    title: "AI Brainstorm",
+    desc: "A co-creator that gets inventors. Stress test concepts, find blind spots, and sharpen your pitch.",
+  },
 ];
 
 export default function Index() {
@@ -152,6 +169,44 @@ export default function Index() {
         <div className="divider-gold" />
       </section>
 
+      {/* ================= MARQUEE ================= */}
+      <Marquee />
+
+      {/* ================= THE HORIZONTAL JOURNEY - pinned, slides sideways ================= */}
+      <section className="relative">
+        <div className="absolute inset-0 bg-gradient-mesh opacity-40 pointer-events-none" />
+        <div className="relative mx-auto max-w-7xl px-4 pb-4 pt-16 md:px-6 md:pt-24">
+          <ParallaxHeading text="From idea to impact" className="text-center" />
+          <p className="mx-auto -mt-4 max-w-md text-center text-sm uppercase tracking-[0.2em] text-muted-foreground">
+            Keep scrolling &mdash; the journey slides sideways
+          </p>
+        </div>
+        <ScrollPin label="Step by step">
+          {steps.map((s, i) => (
+            <ScrollPinPanel key={s.num}>
+              <div className="mb-8 flex items-start justify-between">
+                <span className="inline-flex h-12 w-12 items-center justify-center rounded-xl border border-accent/40 bg-accent/10 text-accent glow-gold">
+                  <s.icon className="h-6 w-6" />
+                </span>
+                <span className="text-7xl font-bold leading-none text-muted-foreground/15 md:text-8xl">{s.num}</span>
+              </div>
+              <h3 className="mb-3 text-2xl font-bold">{s.title}</h3>
+              <p className="text-lg leading-relaxed text-muted-foreground">{s.desc}</p>
+              {i === steps.length - 1 && (
+                <Button
+                  asChild
+                  className="mt-8 w-fit gap-2 rounded-full bg-gradient-gold px-6 font-bold text-[hsl(228_60%_6%)] glow-gold hover:opacity-90"
+                >
+                  <Link to="/ai-brainstorm" data-cursor="Ask the AI">
+                    Try it now <ArrowRight className="h-4 w-4" />
+                  </Link>
+                </Button>
+              )}
+            </ScrollPinPanel>
+          ))}
+        </ScrollPin>
+      </section>
+
       {/* ================= FEATURES ================= */}
       <section className="relative px-4 py-20 md:px-6 md:py-28">
         <div className="absolute inset-0 starfield opacity-30 pointer-events-none" />
@@ -192,39 +247,6 @@ export default function Index() {
             ))}
           </div>
         </div>
-      </section>
-
-      {/* ================= HOW IT WORKS - pinned horizontal story ================= */}
-      <section className="relative">
-        <div className="absolute inset-0 bg-gradient-mesh opacity-40 pointer-events-none" />
-        <div className="relative mx-auto max-w-7xl px-4 pb-4 pt-20 md:px-6 md:pt-28">
-          <ParallaxHeading text="From idea to impact" className="text-center" />
-          <p className="mx-auto -mt-4 max-w-md text-center text-sm uppercase tracking-[0.2em] text-muted-foreground">
-            Keep scrolling &mdash; the journey slides sideways
-          </p>
-        </div>
-        <ScrollPin label="Step by step">
-          {steps.map((s, i) => (
-            <ScrollPinPanel key={s.num}>
-              <div className="mb-6 flex items-center justify-between">
-                <span className="text-7xl font-bold text-shine">{s.num}</span>
-                <span className="anim-arrow" aria-hidden="true" />
-              </div>
-              <h3 className="mb-3 text-2xl font-bold">{s.title}</h3>
-              <p className="text-lg leading-relaxed text-muted-foreground">{s.desc}</p>
-              {i === steps.length - 1 && (
-                <Button
-                  asChild
-                  className="mt-8 w-fit gap-2 rounded-full bg-gradient-gold px-6 font-bold text-[hsl(228_60%_6%)] glow-gold hover:opacity-90"
-                >
-                  <Link to="/post" data-cursor="Post your idea">
-                    Start now <ArrowRight className="h-4 w-4" />
-                  </Link>
-                </Button>
-              )}
-            </ScrollPinPanel>
-          ))}
-        </ScrollPin>
       </section>
 
       {/* ================= GIANT PARALLAX STRIP ================= */}

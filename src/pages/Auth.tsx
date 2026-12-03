@@ -12,6 +12,8 @@ import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
 import { z } from "zod";
 import { Logo } from "@/components/Logo";
+import { NeuronBulb } from "@/components/NeuronBulb";
+import Particles from "@/components/vfx/Particles";
 import { Loader2, Mail, ArrowLeft, User as UserIcon, Building2, AlertCircle, Eye, EyeOff } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -173,11 +175,31 @@ export default function Auth() {
       <div className="pointer-events-none absolute -top-24 -left-24 h-72 w-72 rounded-full bg-primary/20 blur-3xl animate-blob" />
       <div className="pointer-events-none absolute -bottom-24 -right-24 h-72 w-72 rounded-full bg-primary-glow/20 blur-3xl animate-blob" style={{ animationDelay: "3s" }} />
 
+      {/* ambient gold dust */}
+      <Particles
+        className="absolute inset-0 opacity-70"
+        particleColors={["#F5C242", "#FFE29A", "#ffffff"]}
+        particleCount={50}
+        speed={0.3}
+        particleBaseSize={60}
+        moveParticlesOnHover
+      />
+
+      {/* the living emblem - golden neural bulb firing behind the card.
+          Non-interactive here: pointer-events disabled so form clicks pass through. */}
+      <div className="pointer-events-none absolute inset-0 flex items-center justify-center" aria-hidden="true">
+        <div className="opacity-60 md:opacity-75">
+          <div className="scale-110 md:scale-125">
+            <NeuronBulb />
+          </div>
+        </div>
+      </div>
+
       <Link to="/" className="absolute top-6 left-6 text-sm text-muted-foreground hover:text-foreground flex items-center gap-1 transition-smooth z-10">
         <ArrowLeft className="h-4 w-4" /> Back home
       </Link>
 
-      <Card className="max-w-md w-full p-8 elegant-shadow relative animate-scale-in glass">
+      <Card className="max-w-md w-full p-8 elegant-shadow relative animate-scale-in glass z-10">
         <div className="text-center mb-6">
           <div className="flex justify-center mb-3"><Logo showText={false} size="lg" /></div>
           <h1 className="text-2xl font-bold gradient-text">Welcome to Invenity</h1>

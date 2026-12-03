@@ -114,6 +114,23 @@
   background-size: 100% 2px;
 }
 
+/* ---- Twin marquee tickers (components/Marquee.tsx) ---- */
+.marquee-track {
+  animation: marquee-slide 30s linear infinite;
+  will-change: transform;
+}
+.marquee-track.marquee-reverse {
+  animation-direction: reverse;
+}
+@keyframes marquee-slide {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+
 /* ---- Reduced motion: settle everything ---- */
 @media (prefers-reduced-motion: reduce) {
   .anim-reveal {
@@ -126,6 +143,9 @@
     transform: none;
   }
   .anim-frame:hover::before {
+    animation: none;
+  }
+  .marquee-track {
     animation: none;
   }
 }
