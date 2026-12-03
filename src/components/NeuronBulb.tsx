@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { BULB_ART as bulbUrl } from "@/assets/bulb-art";
 import { BULB_NODES, BULB_EDGES } from "@/assets/bulb-graph";
@@ -15,6 +15,9 @@ export function NeuronBulb() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const { resolvedTheme, setTheme } = useTheme();
   const isDark = resolvedTheme === "dark";
+  // artwork underlay: only shown while it loads cleanly; on a 404 the
+  // canvas-rendered bulb carries the emblem on its own
+  const [artOk, setArtOk] = useState(!!bulbUrl);
 
   const adj = useMemo(() => {
     const a: number[][] = BULB_NODES.map(() => []);
@@ -253,12 +256,14 @@ export function NeuronBulb() {
         {/* ambient glow behind the emblem */}
         <div className="animate-invenity-pulse absolute -inset-6 rounded-full bg-glow-radial blur-2xl" aria-hidden="true" />
 
-        {/* the emblem itself - only when the embedded artwork data URI is present */}
-        {bulbUrl.startsWith("data:image") && (
+        {/* the emblem artwork - as data URI or public/ file; hides itself
+            cleanly when missing so the canvas bulb takes over */}
+        {!!bulbUrl && artOk && (
           <motion.img
             src={bulbUrl}
             alt="Invenity golden neural-network lightbulb"
             draggable={false}
+            onError={() => setArtOk(false)}
             className="absolute inset-0 h-full w-full select-none object-contain"
             animate={{ y: [0, -10, 0] }}
             transition={{ duration: 7, repeat: Infinity, ease: "easeInOut" }}
