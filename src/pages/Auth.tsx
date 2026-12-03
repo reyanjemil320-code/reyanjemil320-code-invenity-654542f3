@@ -188,8 +188,8 @@ export default function Auth() {
       {/* the living emblem - golden neural bulb firing behind the card.
           Non-interactive here: pointer-events disabled so form clicks pass through. */}
       <div className="pointer-events-none absolute inset-0 flex items-center justify-center" aria-hidden="true">
-        <div className="opacity-60 md:opacity-75">
-          <div className="scale-110 md:scale-125">
+        <div className="w-[340px] opacity-60 sm:w-[380px] md:opacity-75">
+          <div className="scale-125 sm:scale-150 md:scale-[1.75]">
             <NeuronBulb />
           </div>
         </div>
