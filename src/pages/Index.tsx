@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ArrowRight, Sparkles, Lightbulb, Network, Trophy, Brain, Rocket, Zap } from "lucide-react";
+import { ArrowRight, Sparkles, Lightbulb, Network, Trophy, Brain, Zap, Users, Compass, ArrowUpRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { motion } from "framer-motion";
@@ -10,7 +10,7 @@ import { NeuronBulb } from "@/components/NeuronBulb";
 import Marquee from "@/components/Marquee";
 import Particles from "@/components/vfx/Particles";
 import GoldContours from "@/components/anim/GoldContours";
-import ParallaxHeading from "@/components/anim/ParallaxHeading";
+import OrbitRing from "@/components/anim/OrbitRing";
 import ScrollPin, { ScrollPinPanel } from "@/components/anim/ScrollPin";
 import { fetchJson, type SiteStats } from "@/lib/api";
 import { useAuth } from "@/hooks/useAuth";
@@ -34,29 +34,71 @@ const features = [
   {
     icon: Trophy,
     title: "Spark Arena",
-    desc: "Battle ideas head-to-head. The community votes - best inventions rise to the top of the leaderboard.",
+    desc: "Battle ideas head-to-head. The community votes \u2014 best inventions rise to the top of the leaderboard.",
   },
 ];
 
-// The horizontal story panels - exactly the trio from the reference video.
-const steps = [
+// The sideways gallery - every numbered space from the reference video,
+// not just the trio: Network, Arena, AI, the club, and the full archive.
+const gallery = [
   {
     num: "01",
     icon: Network,
     title: "The Network",
     desc: "A feed built for inventors. Follow sparks, comment on prototypes, and message collaborators directly.",
+    to: "/network",
+    cursor: "Enter the network",
   },
   {
     num: "02",
     icon: Zap,
     title: "Spark Arena",
     desc: "Two ideas enter, one spark flies. Vote in live idea battles and climb the inventor leaderboard.",
+    to: "/spark-arena",
+    cursor: "Enter the arena",
   },
   {
     num: "03",
     icon: Brain,
     title: "AI Brainstorm",
     desc: "A co-creator that gets inventors. Stress test concepts, find blind spots, and sharpen your pitch.",
+    to: "/ai-brainstorm",
+    cursor: "Meet the co-creator",
+  },
+  {
+    num: "04",
+    icon: Users,
+    title: "Investor's Club",
+    desc: "The investor-only arena. Direct access to deeper discussions and first access to new tools.",
+    to: "/inventor-club",
+    cursor: "Enter the club",
+  },
+  {
+    num: "05",
+    icon: Compass,
+    title: "Browse Inventions",
+    desc: "The full gallery of what the community is building \u2014 from napkin sketches to working prototypes.",
+    to: "/browse",
+    cursor: "Browse the archive",
+  },
+];
+
+// The journey pinned by the sticky headline - vertical steps, as in the vid.
+const journeySteps = [
+  {
+    num: "01",
+    title: "Sign up",
+    desc: "Create your inventor profile in under a minute. No gatekeepers \u2014 just you, your ideas, and the community.",
+  },
+  {
+    num: "02",
+    title: "Share an idea",
+    desc: "Post your invention with photos, videos, and technical details. The AI helps you sharpen the pitch.",
+  },
+  {
+    num: "03",
+    title: "Connect & grow",
+    desc: "Get feedback from real inventors, find collaborators, and let the community vote your best work forward.",
   },
 ];
 
@@ -153,7 +195,7 @@ export default function Index() {
               </div>
             </motion.div>
 
-            {/* The living emblem - bulb only, neurons firing */}
+            {/* The living emblem - bulb with its orbiting satellite system, neurons firing */}
             <motion.div
               initial={{ opacity: 0, scale: 0.9 }}
               animate={{ opacity: 1, scale: 1 }}
@@ -161,6 +203,7 @@ export default function Index() {
               className="relative flex items-center justify-center"
             >
               <div className="absolute inset-0 scale-150 bg-glow-radial blur-3xl" aria-hidden="true" />
+              <OrbitRing />
               <NeuronBulb />
             </motion.div>
           </div>
@@ -171,41 +214,6 @@ export default function Index() {
 
       {/* ================= MARQUEE ================= */}
       <Marquee />
-
-      {/* ================= THE HORIZONTAL JOURNEY - pinned, slides sideways ================= */}
-      <section className="relative">
-        <div className="absolute inset-0 bg-gradient-mesh opacity-40 pointer-events-none" />
-        <div className="relative mx-auto max-w-7xl px-4 pb-4 pt-16 md:px-6 md:pt-24">
-          <ParallaxHeading text="From idea to impact" className="text-center" />
-          <p className="mx-auto -mt-4 max-w-md text-center text-sm uppercase tracking-[0.2em] text-muted-foreground">
-            Keep scrolling &mdash; the journey slides sideways
-          </p>
-        </div>
-        <ScrollPin label="Step by step">
-          {steps.map((s, i) => (
-            <ScrollPinPanel key={s.num}>
-              <div className="mb-8 flex items-start justify-between">
-                <span className="inline-flex h-12 w-12 items-center justify-center rounded-xl border border-accent/40 bg-accent/10 text-accent glow-gold">
-                  <s.icon className="h-6 w-6" />
-                </span>
-                <span className="text-7xl font-bold leading-none text-muted-foreground/15 md:text-8xl">{s.num}</span>
-              </div>
-              <h3 className="mb-3 text-2xl font-bold">{s.title}</h3>
-              <p className="text-lg leading-relaxed text-muted-foreground">{s.desc}</p>
-              {i === steps.length - 1 && (
-                <Button
-                  asChild
-                  className="mt-8 w-fit gap-2 rounded-full bg-gradient-gold px-6 font-bold text-[hsl(228_60%_6%)] glow-gold hover:opacity-90"
-                >
-                  <Link to="/ai-brainstorm" data-cursor="Ask the AI">
-                    Try it now <ArrowRight className="h-4 w-4" />
-                  </Link>
-                </Button>
-              )}
-            </ScrollPinPanel>
-          ))}
-        </ScrollPin>
-      </section>
 
       {/* ================= FEATURES ================= */}
       <section className="relative px-4 py-20 md:px-6 md:py-28">
@@ -249,47 +257,78 @@ export default function Index() {
         </div>
       </section>
 
-      {/* ================= GIANT PARALLAX STRIP ================= */}
-      <div className="relative overflow-hidden border-y border-border/40">
-        <ParallaxHeading text="Makers of tomorrow" />
-      </div>
-
-      {/* ================= CTA ================= */}
-      <section className="px-4 py-20 md:px-6 md:py-28">
-        <div className="mx-auto max-w-4xl">
-          <motion.div
-            initial={{ opacity: 0, scale: 0.96 }}
-            whileInView={{ opacity: 1, scale: 1 }}
-            viewport={{ once: true, margin: "-80px" }}
-            transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }}
-          >
-            <Card className="relative overflow-hidden border-accent/30 p-10 text-center elegant-shadow md:p-16">
-              <div className="absolute inset-0 bg-gradient-primary opacity-[0.06] pointer-events-none" />
-              <div className="absolute inset-0 starfield opacity-50 pointer-events-none" />
-              <div className="pointer-events-none absolute -top-24 right-1/4 h-56 w-56 rounded-full bg-accent/15 blur-3xl animate-blob" />
-              <div className="relative">
-                <motion.div animate={{ y: [0, -8, 0] }} transition={{ duration: 4, repeat: Infinity, ease: "easeInOut" }}>
-                  <Rocket className="mx-auto mb-6 h-12 w-12 text-accent" />
-                </motion.div>
-                <h2 className="mb-4 text-3xl font-bold md:text-4xl">
-                  Ready to share your <span className="gold-text">breakthrough?</span>
-                </h2>
-                <p className="mx-auto mb-8 max-w-xl text-lg text-muted-foreground">
-                  Join thousands of inventors building the future. Free to start.
-                </p>
-                <div className="flex flex-wrap justify-center gap-4">
-                  <Button asChild size="lg" className="btn-shine gap-2 rounded-full bg-gradient-gold px-8 text-base font-bold text-[hsl(228_60%_6%)] glow-gold hover:opacity-90">
-                    <Link to="/auth" data-cursor="Join free">
-                      Create your account <Zap className="h-4 w-4" />
-                    </Link>
-                  </Button>
-                  <Button asChild size="lg" variant="outline" className="rounded-full border-accent/50 px-8 text-base font-semibold text-accent hover:border-accent hover:bg-accent/10 hover:text-accent">
-                    <Link to="/ai-brainstorm" data-cursor="Ask the AI">Try AI Brainstorm</Link>
-                  </Button>
-                </div>
+      {/* ================= THE SIDEWAYS GALLERY ================= */}
+      <section className="relative">
+        <div className="absolute inset-0 bg-gradient-mesh opacity-40 pointer-events-none" />
+        <ScrollPin label="Keep scrolling &mdash; the gallery rides sideways">
+          {gallery.map((g) => (
+            <ScrollPinPanel key={g.num}>
+              <div className="mb-8 flex items-start justify-between">
+                <span className="inline-flex h-12 w-12 items-center justify-center rounded-xl border border-accent/40 bg-accent/10 text-accent glow-gold">
+                  <g.icon className="h-6 w-6" />
+                </span>
+                <span className="text-7xl font-bold leading-none text-muted-foreground/15 md:text-8xl">{g.num}</span>
               </div>
-            </Card>
+              <h3 className="mb-3 text-2xl font-bold">{g.title}</h3>
+              <p className="text-lg leading-relaxed text-muted-foreground">{g.desc}</p>
+              <Link
+                to={g.to}
+                data-cursor={g.cursor}
+                className="mt-8 inline-flex w-fit items-center gap-1.5 text-sm font-semibold tracking-[0.12em] text-accent transition-smooth hover:text-[#FFE29A]"
+              >
+                Enter space <ArrowUpRight className="h-4 w-4" />
+              </Link>
+            </ScrollPinPanel>
+          ))}
+        </ScrollPin>
+      </section>
+
+      {/* ================= FROM IDEA TO IMPACT IN 3 STEPS ================= */}
+      <section className="relative px-4 pb-28 pt-8 md:px-6 md:pt-12">
+        {/* the gold progress line that opens the section, as in the vid */}
+        <div className="mx-auto mb-14 h-0.5 w-full max-w-7xl rounded-full bg-gradient-to-r from-transparent via-accent/80 to-transparent md:mb-20" />
+
+        <div className="mx-auto grid max-w-7xl gap-12 lg:grid-cols-2 lg:gap-20">
+          {/* the sticky headline - it stays while the steps scroll past */}
+          <motion.div
+            initial={{ opacity: 0, y: 24 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true, margin: "-80px" }}
+            transition={{ duration: 0.7 }}
+            className="lg:sticky lg:top-28 lg:self-start"
+          >
+            <h2 className="text-4xl font-bold leading-tight md:text-5xl">
+              From idea to impact in <span className="text-primary">3</span> <span className="gold-text">steps</span>
+            </h2>
+            <p className="mt-6 max-w-md text-lg leading-relaxed text-muted-foreground">
+              The headline stays while the steps scroll past &mdash; the community does the heavy lifting after that.
+            </p>
           </motion.div>
+
+          <div className="flex flex-col gap-8">
+            {journeySteps.map((s, i) => (
+              <motion.div
+                key={s.num}
+                initial={{ opacity: 0, y: 24 }}
+                whileInView={{ opacity: 1, y: 0 }}
+                viewport={{ once: true, margin: "-60px" }}
+                transition={{ duration: 0.55 }}
+                className="relative overflow-hidden rounded-3xl border border-border/60 bg-card/80 p-8 backdrop-blur-xl elegant-shadow md:p-10"
+              >
+                <div className="flex items-start gap-6">
+                  <span className="text-6xl font-bold leading-none gold-text md:text-7xl">{s.num}</span>
+                  <div>
+                    <h3 className="mb-2 text-xl font-bold md:text-2xl">{s.title}</h3>
+                    <p className="text-base leading-relaxed text-muted-foreground md:text-lg">{s.desc}</p>
+                  </div>
+                </div>
+                {/* the last card carries the soft blue glow from the vid */}
+                {i === journeySteps.length - 1 && (
+                  <div className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-primary/25 to-transparent" />
+                )}
+              </motion.div>
+            ))}
+          </div>
         </div>
       </section>
 
