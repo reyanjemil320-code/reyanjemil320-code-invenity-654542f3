@@ -56,13 +56,15 @@ export default function ScrollPin({ children, className = "", label }: ScrollPin
           {children}
         </motion.div>
 
-        <div className="pointer-events-none absolute bottom-10 left-1/2 flex -translate-x-1/2 items-center gap-3">
+        {/* The vid's caption: right-aligned amber line sitting on its own
+            amber underline, with the underline doubling as the progress bar. */}
+        <div className="pointer-events-none absolute bottom-10 right-6 flex flex-col items-end gap-2 md:right-12">
           {label && (
-            <span className="text-[11px] font-semibold uppercase tracking-[0.2em] text-muted-foreground">
+            <span className="text-right text-[11px] font-semibold uppercase tracking-[0.2em] gold-text">
               {label}
             </span>
           )}
-          <div className="h-0.5 w-44 overflow-hidden rounded-full bg-border/60">
+          <div className="h-0.5 w-56 overflow-hidden rounded-full bg-border/60">
             <motion.div style={{ scaleX: scrollYProgress }} className="h-full w-full origin-left bg-gradient-to-r from-accent to-[#FFE29A]" />
           </div>
         </div>
