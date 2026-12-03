@@ -1,5 +1,6 @@
-import { forwardRef } from "react";
+import { forwardRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { BULB_ART as bulbUrl } from "@/assets/bulb-art";
 import { BULB_NODES, BULB_EDGES } from "@/assets/bulb-graph";
 
 interface LogoProps {
@@ -19,6 +20,9 @@ const H = 64;
 export const Logo = forwardRef<HTMLButtonElement, LogoProps>(
   ({ showText = true, size = "md" }, ref) => {
     const navigate = useNavigate();
+    // the official artwork is the mark whenever it is available;
+    // a fresh clone without the PNG falls back to the same mesh as SVG
+    const [artOk, setArtOk] = useState(!!bulbUrl);
 
     const sizeMap = {
       sm: { img: "h-7 w-auto", text: "text-base" },
@@ -51,28 +55,38 @@ export const Logo = forwardRef<HTMLButtonElement, LogoProps>(
           }
         `}</style>
 
-        <svg
-          viewBox={`0 0 ${W} ${H}`}
-          role="img"
-          aria-hidden="true"
-          draggable={false}
-          className={`iv-bulb ${sizeMap[size].img} select-none text-accent transition-transform duration-500 ${size === "xl" ? "" : "group-hover:scale-105"}`}
-        >
-          {/* filament web - the neural network traced from the artwork */}
-          <g stroke="currentColor" strokeWidth={0.9} strokeLinecap="round" opacity={0.8}>
-            {BULB_EDGES.map(([a, b], i) => {
-              const [ax, ay] = BULB_NODES[a];
-              const [bx, by] = BULB_NODES[b];
-              return <line key={i} x1={ax * W} y1={ay * H} x2={bx * W} y2={by * H} />;
-            })}
-          </g>
-          {/* synapse dots */}
-          <g fill="currentColor">
-            {BULB_NODES.map(([nx, ny], i) => (
-              <circle key={i} cx={nx * W} cy={ny * H} r={0.85} />
-            ))}
-          </g>
-        </svg>
+        {bulbUrl && artOk ? (
+          <img
+            src={bulbUrl}
+            alt="Invenity golden neural-network lightbulb"
+            draggable={false}
+            onError={() => setArtOk(false)}
+            className={`iv-bulb ${sizeMap[size].img} ${size === "xl" ? "max-h-full" : ""} w-auto select-none transition-transform duration-500 ${size === "xl" ? "" : "group-hover:scale-105"}`}
+          />
+        ) : (
+          <svg
+            viewBox={`0 0 ${W} ${H}`}
+            role="img"
+            aria-hidden="true"
+            draggable={false}
+            className={`iv-bulb ${sizeMap[size].img} select-none text-accent transition-transform duration-500 ${size === "xl" ? "" : "group-hover:scale-105"}`}
+          >
+            {/* filament web - the neural network traced from the artwork */}
+            <g stroke="currentColor" strokeWidth={0.9} strokeLinecap="round" opacity={0.8}>
+              {BULB_EDGES.map(([a, b], i) => {
+                const [ax, ay] = BULB_NODES[a];
+                const [bx, by] = BULB_NODES[b];
+                return <line key={i} x1={ax * W} y1={ay * H} x2={bx * W} y2={by * H} />;
+              })}
+            </g>
+            {/* synapse dots */}
+            <g fill="currentColor">
+              {BULB_NODES.map(([nx, ny], i) => (
+                <circle key={i} cx={nx * W} cy={ny * H} r={0.85} />
+              ))}
+            </g>
+          </svg>
+        )}
 
         {showText && (
           <span className={`${sizeMap[size].text} font-bold tracking-tight`}>
