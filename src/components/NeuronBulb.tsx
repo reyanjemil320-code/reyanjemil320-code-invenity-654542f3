@@ -125,6 +125,45 @@ export function NeuronBulb() {
 
       const trailGold = isDark ? "245,197,66" : "193,128,0";
       const coreGold = isDark ? "255,236,170" : "255,243,205";
+      const breathe = 0.85 + 0.15 * Math.sin(time * 0.9);
+
+      // faint warm glass glow behind the filaments (the bulb's breath)
+      const glass = ctx.createRadialGradient(W / 2, H * 0.42, 0, W / 2, H * 0.42, Math.max(W, H) * 0.46);
+      glass.addColorStop(0, `rgba(${trailGold},${((isDark ? 0.07 : 0.12) * breathe).toFixed(3)})`);
+      glass.addColorStop(1, `rgba(${trailGold},0)`);
+      ctx.fillStyle = glass;
+      ctx.fillRect(0, 0, W, H);
+
+      // static golden filaments - the artwork's structure, always visible
+      if (isDark) {
+        ctx.strokeStyle = `rgba(${trailGold},${(0.1 * breathe).toFixed(3)})`;
+        ctx.lineWidth = 7;
+        for (const [i, j] of BULB_EDGES) {
+          ctx.beginPath();
+          ctx.moveTo(pts[i].x, pts[i].y);
+          ctx.lineTo(pts[j].x, pts[j].y);
+          ctx.stroke();
+        }
+      }
+      ctx.strokeStyle = `rgba(${trailGold},${((isDark ? 0.4 : 0.6) * breathe).toFixed(3)})`;
+      ctx.lineWidth = isDark ? 1.9 : 1.7;
+      for (const [i, j] of BULB_EDGES) {
+        ctx.beginPath();
+        ctx.moveTo(pts[i].x, pts[i].y);
+        ctx.lineTo(pts[j].x, pts[j].y);
+        ctx.stroke();
+      }
+
+      // node cores with a soft bloom
+      for (let i = 0; i < pts.length; i++) {
+        const bloom = ctx.createRadialGradient(pts[i].x, pts[i].y, 0, pts[i].x, pts[i].y, 7);
+        bloom.addColorStop(0, `rgba(${coreGold},${(0.7 * breathe).toFixed(3)})`);
+        bloom.addColorStop(1, `rgba(${trailGold},0)`);
+        ctx.fillStyle = bloom;
+        ctx.beginPath();
+        ctx.arc(pts[i].x, pts[i].y, 7, 0, Math.PI * 2);
+        ctx.fill();
+      }
 
       // idle twinkle on every synapse
       for (let i = 0; i < pts.length; i++) {
@@ -214,15 +253,17 @@ export function NeuronBulb() {
         {/* ambient glow behind the emblem */}
         <div className="animate-invenity-pulse absolute -inset-6 rounded-full bg-glow-radial blur-2xl" aria-hidden="true" />
 
-        {/* the emblem itself */}
-        <motion.img
-          src={bulbUrl}
-          alt="Invenity golden neural-network lightbulb"
-          draggable={false}
-          className="absolute inset-0 h-full w-full select-none object-contain"
-          animate={{ y: [0, -10, 0] }}
-          transition={{ duration: 7, repeat: Infinity, ease: "easeInOut" }}
-        />
+        {/* the emblem itself - only when the embedded artwork data URI is present */}
+        {bulbUrl.startsWith("data:image") && (
+          <motion.img
+            src={bulbUrl}
+            alt="Invenity golden neural-network lightbulb"
+            draggable={false}
+            className="absolute inset-0 h-full w-full select-none object-contain"
+            animate={{ y: [0, -10, 0] }}
+            transition={{ duration: 7, repeat: Infinity, ease: "easeInOut" }}
+          />
+        )}
 
         {/* neuron signal layer */}
         <canvas
