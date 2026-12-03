@@ -76,14 +76,15 @@
   }
 
   .dark {
-    /* Dark theme — obsidian navy with electric blue & gold */
-    --background: 228 44% 4%;
+    /* Dark theme — obsidian navy with electric blue & gold
+       (bg = hsl(231 43% 7%) ≈ #0a0c19, matched to the reference vid) */
+    --background: 231 43% 7%;
     --foreground: 213 38% 96%;
 
-    --card: 228 40% 7%;
+    --card: 231 36% 9%;
     --card-foreground: 213 38% 96%;
 
-    --popover: 228 42% 7%;
+    --popover: 231 40% 9%;
     --popover-foreground: 213 38% 96%;
 
     --primary: 217 94% 60%;
@@ -115,7 +116,7 @@
     --gradient-primary: linear-gradient(135deg, hsl(217 96% 62%), hsl(44 96% 58%));
     --gradient-gold: linear-gradient(135deg, hsl(40 96% 52%), hsl(50 100% 70%));
     --gradient-blue: linear-gradient(135deg, hsl(217 96% 62%), hsl(232 96% 70%));
-    --gradient-hero: linear-gradient(160deg, hsl(228 46% 4%) 0%, hsl(226 42% 6%) 55%, hsl(230 44% 5%) 100%);
+    --gradient-hero: linear-gradient(160deg, hsl(231 43% 7%) 0%, hsl(228 40% 9%) 55%, hsl(231 43% 8%) 100%);
     --gradient-glow: radial-gradient(circle at 50% 50%, hsl(42 96% 58% / 0.22), transparent 70%);
     --gradient-mesh: radial-gradient(at 18% 8%, hsl(217 96% 60% / 0.16) 0px, transparent 50%), radial-gradient(at 82% 26%, hsl(42 96% 55% / 0.12) 0px, transparent 50%), radial-gradient(at 60% 92%, hsl(232 96% 64% / 0.12) 0px, transparent 50%);
 
@@ -124,7 +125,7 @@
     --shadow-elegant: 0 28px 70px -24px hsl(217 96% 50% / 0.30), 0 12px 34px -12px hsl(0 0% 0% / 0.55);
     --shadow-card: 0 1px 3px hsl(0 0% 0% / 0.35), 0 10px 30px -10px hsl(217 96% 30% / 0.18);
 
-    --sidebar-background: 228 44% 5%;
+    --sidebar-background: 231 43% 8%;
     --sidebar-foreground: 213 38% 96%;
     --sidebar-primary: 217 94% 60%;
     --sidebar-primary-foreground: 226 60% 6%;
