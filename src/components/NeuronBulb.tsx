@@ -13,7 +13,7 @@ import { useTheme } from "@/components/theme-provider";
 export function NeuronBulb() {
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const { resolvedTheme, setTheme } = useTheme();
+  const { resolvedTheme } = useTheme();
   const isDark = resolvedTheme === "dark";
   // artwork underlay: only shown while it loads cleanly; on a 404 the
   // canvas-rendered bulb carries the emblem on its own
@@ -35,7 +35,7 @@ export function NeuronBulb() {
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    // the emblem always lives - motion stays on everywhere per site owner
 
     let raf = 0;
     let W = 0;
@@ -78,7 +78,7 @@ export function NeuronBulb() {
       pulses.push({ e: ei, t: 0, len, speed: 95 + Math.random() * 85, from: from >= 0 ? from : a });
     };
 
-    if (!reduced) for (let k = 0; k < MIN_PULSES; k++) spawnPulse();
+    for (let k = 0; k < MIN_PULSES; k++) spawnPulse();
 
     let last = performance.now();
     let spawnAcc = 0;
@@ -240,15 +240,13 @@ export function NeuronBulb() {
       raf = requestAnimationFrame(frame);
     };
 
-    if (!reduced) raf = requestAnimationFrame(frame);
+    raf = requestAnimationFrame(frame);
 
     return () => {
       cancelAnimationFrame(raf);
       ro.disconnect();
     };
   }, [isDark, adj]);
-
-  const toggleTheme = () => setTheme(isDark ? "light" : "dark");
 
   return (
     <div className="relative w-full max-w-[340px] sm:max-w-[380px]">
@@ -278,13 +276,13 @@ export function NeuronBulb() {
         />
       </div>
 
-      {/* the bulb is the switch - click toggles light/dark */}
+      {/* the living emblem - click does nothing, it simply glows.
+          Theme is locked to midnight in App.tsx. */}
       <motion.button
         type="button"
-        onClick={toggleTheme}
-        aria-label={isDark ? "Switch to light theme" : "Switch to dark theme"}
-        title="Tap the bulb - switch theme"
-        data-cursor={isDark ? "Lights on" : "Lights off"}
+        aria-label="Invenity golden neural-network lightbulb"
+        title="The living emblem of Invenity"
+        data-cursor="Turn me on"
         className="absolute inset-0 z-10 cursor-pointer rounded-2xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent/70"
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
