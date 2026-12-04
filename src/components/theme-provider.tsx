@@ -14,17 +14,25 @@ export function ThemeProvider({
   children,
   defaultTheme = "system",
   storageKey = "invenity-theme",
+  forcedTheme,
 }: {
   children: React.ReactNode;
   defaultTheme?: Theme;
   storageKey?: string;
+  /** When set, this theme is applied no matter what - localStorage,
+   * OS preference and toggle clicks can no longer change it. Invenity
+   * lives in midnight mode permanently (per site owner). */
+  forcedTheme?: Theme;
 }) {
   const [theme, setThemeState] = useState<Theme>(() => {
+    if (forcedTheme) return forcedTheme;
     if (typeof window === "undefined") return defaultTheme;
     return (localStorage.getItem(storageKey) as Theme) || defaultTheme;
   });
 
-  const [resolvedTheme, setResolvedTheme] = useState<"dark" | "light">("light");
+  const [resolvedTheme, setResolvedTheme] = useState<"dark" | "light">(
+    forcedTheme === "light" ? "light" : "dark",
+  );
 
   useEffect(() => {
     const root = window.document.documentElement;
@@ -34,6 +42,11 @@ export function ThemeProvider({
       setResolvedTheme(mode);
     };
 
+    if (forcedTheme) {
+      apply(forcedTheme === "light" ? "light" : "dark");
+      return;
+    }
+
     if (theme === "system") {
       const mq = window.matchMedia("(prefers-color-scheme: dark)");
       apply(mq.matches ? "dark" : "light");
@@ -42,7 +55,7 @@ export function ThemeProvider({
       return () => mq.removeEventListener("change", listener);
     }
     apply(theme);
-  }, [theme]);
+  }, [theme, forcedTheme]);
 
   const setTheme = (t: Theme) => {
     localStorage.setItem(storageKey, t);

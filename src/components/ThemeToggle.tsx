@@ -1,38 +1,22 @@
-import { Moon, Sun, Monitor } from "lucide-react";
+import { Moon } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import { useTheme } from "./theme-provider";
 
+/**
+ * Invenity lives in midnight mode permanently (forced in App.tsx), so the
+ * old light/dark dropdown became a dead control - replaced with a calm
+ * static moon that simply names the mood.
+ */
 export function ThemeToggle() {
-  const { setTheme, resolvedTheme } = useTheme();
-
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon" aria-label="Toggle theme">
-          {resolvedTheme === "dark" ? (
-            <Moon className="h-5 w-5" />
-          ) : (
-            <Sun className="h-5 w-5" />
-          )}
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
-        <DropdownMenuItem onClick={() => setTheme("light")}>
-          <Sun className="mr-2 h-4 w-4" /> Light
-        </DropdownMenuItem>
-        <DropdownMenuItem onClick={() => setTheme("dark")}>
-          <Moon className="mr-2 h-4 w-4" /> Dark
-        </DropdownMenuItem>
-        <DropdownMenuItem onClick={() => setTheme("system")}>
-          <Monitor className="mr-2 h-4 w-4" /> System
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <Button
+      variant="ghost"
+      size="icon"
+      aria-label="Midnight mode"
+      title="Invenity lives in midnight mode"
+      data-cursor="Midnight mode"
+      className="text-foreground/75 transition-smooth hover:text-accent"
+    >
+      <Moon className="h-5 w-5" />
+    </Button>
   );
 }

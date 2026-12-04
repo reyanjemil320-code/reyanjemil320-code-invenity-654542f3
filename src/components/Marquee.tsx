@@ -1,7 +1,7 @@
 /**
  * Twin ticker rows - the marquee from the reference video.
  * The silver row slides left, the gold row slides right; both loop
- * seamlessly and stand still under prefers-reduced-motion.
+ * seamlessly and always keep moving (motion stays on everywhere).
  */
 
 const ROW_ONE = ["Share your genius", "Vote on ideas", "Collaborate", "Build the future"];
