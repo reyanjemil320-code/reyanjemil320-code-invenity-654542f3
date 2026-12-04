@@ -22,6 +22,7 @@ import Explore from "./pages/network/Explore";
 import Profile from "./pages/Profile";
 import SparkArena from "./pages/SparkArena";
 import AdminDashboard from "./pages/AdminDashboard";
+import InventorProfile from "./pages/InventorProfile";
 
 import NotFound from "./pages/NotFound";
 
@@ -29,7 +30,7 @@ const queryClient = new QueryClient();
 
 const App = () => (
   <QueryClientProvider client={queryClient}>
-    <ThemeProvider defaultTheme="dark">
+    <ThemeProvider defaultTheme="dark" forcedTheme="dark">
       <AuthProvider>
         <TooltipProvider>
           <Toaster />
@@ -42,6 +43,7 @@ const App = () => (
               <Route path="/reset-password" element={<ResetPassword />} />
               <Route path="/browse" element={<Browse />} />
               <Route path="/inventions/:id" element={<InventionDetail />} />
+              <Route path="/inventor/:userId" element={<InventorProfile />} />
               <Route path="/post" element={<PostInvention />} />
               <Route path="/ai-brainstorm" element={<AIBrainstorm />} />
 
