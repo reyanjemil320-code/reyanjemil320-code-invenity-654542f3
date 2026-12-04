@@ -133,11 +133,11 @@
 
 /* ---- Orbiting satellite ring (components/anim/OrbitRing.tsx) ---- */
 .orbit-ring {
-  animation: orbit-rotate 90s linear infinite;
+  animation: orbit-rotate 45s linear infinite;
   will-change: transform;
 }
 .orbit-tile {
-  animation: orbit-counter 90s linear infinite;
+  animation: orbit-counter 45s linear infinite;
 }
 @keyframes orbit-rotate {
   from {
@@ -153,28 +153,5 @@
   }
   to {
     transform: rotate(-360deg);
-  }
-}
-
-/* ---- Reduced motion: settle everything ---- */
-@media (prefers-reduced-motion: reduce) {
-  .anim-reveal {
-    opacity: 1;
-    transform: none;
-    transition: none;
-  }
-  .anim-zoom:hover > img,
-  .anim-zoom:hover > .anim-zoom-target {
-    transform: none;
-  }
-  .anim-frame:hover::before {
-    animation: none;
-  }
-  .marquee-track {
-    animation: none;
-  }
-  .orbit-ring,
-  .orbit-tile {
-    animation: none;
   }
 }
