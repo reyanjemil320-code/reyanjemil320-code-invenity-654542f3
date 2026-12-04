@@ -47,6 +47,18 @@ const signInSchema = z.object({
   password: z.string().min(1, "Password is required").max(72),
 });
 
+/** The backend lives on the deployed Lovable site; in a local Codespace the
+ * /api routes 404, so the raw "404 Not Found" should read like good news
+ * and a direction instead of a system error. */
+const SERVER_UNREACHABLE = /\b404\b|failed to fetch|networkerror|load failed|failed to load/i;
+const friendlyAuthError = (err: unknown): string => {
+  const raw = err instanceof Error ? err.message : "";
+  if (SERVER_UNREACHABLE.test(raw)) {
+    return "The Invenity servers aren't connected in this workspace. Your account lives on the live site - open the deployed URL to sign in.";
+  }
+  return raw || "Something went wrong. Please try again.";
+};
+
 type FieldErrors = Record<string, string>;
 
 export default function Auth() {
@@ -122,7 +134,7 @@ export default function Auth() {
       toast.success("Welcome to Invenity!");
       navigate("/");
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : "Something went wrong. Please try again.");
+      setFormError(friendlyAuthError(err));
     } finally {
       setLoading(false);
     }
@@ -149,7 +161,7 @@ export default function Auth() {
       toast.success("Welcome back!");
       navigate("/");
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : "Something went wrong. Please try again.");
+      setFormError(friendlyAuthError(err));
     } finally {
       setLoading(false);
     }
