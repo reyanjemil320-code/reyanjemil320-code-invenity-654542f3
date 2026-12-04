@@ -4,8 +4,10 @@ export type DrawFn = (ctx: CanvasRenderingContext2D, t: number, w: number, h: nu
 
 /**
  * Shared canvas boilerplate: DPR-aware sizing, RAF loop, resize observer,
- * automatic pause when the tab is hidden. Motion stays on everywhere per
- * site owner - no reduced-motion freeze (the tab-hidden pause remains).
+ * automatic pause when the tab is hidden AND when the canvas scrolls out
+ * of the viewport (off-screen canvases used to keep rendering full-screen
+ * effects forever, which was the site's biggest memory hog). Motion stays
+ * on everywhere per site owner - no reduced-motion freeze.
  */
 export function useCanvas(
   setup: (w: number, h: number) => DrawFn,
@@ -42,11 +44,19 @@ export function useCanvas(
     const ro = new ResizeObserver(resize);
     if (canvas.parentElement) ro.observe(canvas.parentElement);
 
+    // only paint while the canvas is actually on screen
+    let visible = true;
+    const io = new IntersectionObserver(([entry]) => {
+      visible = entry.isIntersecting;
+    });
+    io.observe(canvas);
+
     let raf = 0;
     const start = performance.now();
     const loop = (now: number) => {
       raf = requestAnimationFrame(loop);
-      if (document.hidden) return;
+      // skip the work entirely when hidden or scrolled away
+      if (document.hidden || !visible) return;
       draw?.(ctx, (now - start) / 1000, w, h);
     };
 
@@ -55,6 +65,7 @@ export function useCanvas(
     return () => {
       cancelAnimationFrame(raf);
       ro.disconnect();
+      io.disconnect();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, deps);

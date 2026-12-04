@@ -70,6 +70,8 @@ export default function CursorFollower() {
 
     const tick = () => {
       raf = requestAnimationFrame(tick);
+      // no point lerping while the tab is buried
+      if (document.hidden) return;
       dot.x += (target.x - dot.x) * 0.35;
       dot.y += (target.y - dot.y) * 0.35;
       pill.x += (target.x - pill.x) * 0.16;

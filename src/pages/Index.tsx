@@ -16,6 +16,7 @@ import Leaderboard from "@/components/home/Leaderboard";
 import TrendingNow from "@/components/home/TrendingNow";
 import { fetchJson, type SiteStats } from "@/lib/api";
 import { useAuth } from "@/hooks/useAuth";
+import { useTheme } from "@/components/theme-provider";
 
 // The two static feature cards - Showcase and Connect only. AI Brainstorm
 // and Spark Arena live in the sideways gallery below (they were duplicated
@@ -101,6 +102,8 @@ const journeySteps = [
 
 export default function Index() {
   const { user } = useAuth();
+  const { resolvedTheme } = useTheme();
+  const isDark = resolvedTheme === "dark";
   const [stats, setStats] = useState({ inventors: 0, ideas: 0, collabs: 0 });
 
   useEffect(() => {
@@ -121,10 +124,11 @@ export default function Index() {
 
       {/* ================= HERO ================= */}
       <section className="relative overflow-hidden bg-gradient-hero">
-        {/* interactive antigravity particles - gold dust that dodges the cursor */}
+        {/* interactive antigravity particles - gold dust that dodges the cursor.
+            colours follow the theme: bright gold on midnight, deep gold on ivory */}
         <Particles
           className="absolute inset-0"
-          particleColors={["#F5C242", "#FFE29A", "#ffffff"]}
+          particleColors={isDark ? ["#F5C242", "#FFE29A", "#ffffff"] : ["#C98A10", "#E0A61E", "#8C6B1F"]}
           particleCount={90}
           speed={0.35}
           particleBaseSize={70}
