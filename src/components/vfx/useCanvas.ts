@@ -4,7 +4,8 @@ export type DrawFn = (ctx: CanvasRenderingContext2D, t: number, w: number, h: nu
 
 /**
  * Shared canvas boilerplate: DPR-aware sizing, RAF loop, resize observer,
- * automatic pause when the tab is hidden or the user prefers reduced motion.
+ * automatic pause when the tab is hidden. Motion stays on everywhere per
+ * site owner - no reduced-motion freeze (the tab-hidden pause remains).
  */
 export function useCanvas(
   setup: (w: number, h: number) => DrawFn,
@@ -19,12 +20,12 @@ export function useCanvas(
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const dpr = Math.min(window.devicePixelRatio || 1, pixelRatio || 1);
 
     let draw: DrawFn | null = null;
     let w = 0;
     let h = 0;
+    let raf = 0;
 
     const resize = () => {
       const parent = canvas.parentElement;
@@ -34,15 +35,12 @@ export function useCanvas(
       canvas.height = Math.max(1, Math.floor(h * dpr));
       canvas.style.width = `${w}px`;
       canvas.style.height = `${h}px`;
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       draw = setup(w, h);
     };
-
     resize();
     const ro = new ResizeObserver(resize);
-    if (canvas.parentElement) ro.observe(canvas.parentElement);
+    ro.observe(canvas.parentElement ?? canvas);
 
-    let raf = 0;
     const start = performance.now();
     const loop = (now: number) => {
       raf = requestAnimationFrame(loop);
@@ -50,11 +48,7 @@ export function useCanvas(
       draw?.(ctx, (now - start) / 1000, w, h);
     };
 
-    if (reduced) {
-      draw?.(ctx, 0, w, h);
-    } else {
-      raf = requestAnimationFrame(loop);
-    }
+    raf = requestAnimationFrame(loop);
 
     return () => {
       cancelAnimationFrame(raf);
@@ -65,14 +59,3 @@ export function useCanvas(
 
   return ref;
 }
-
-export const hexToRgb = (hex: string): [number, number, number] => {
-  const v = hex.replace("#", "");
-  const n = parseInt(v.length === 3 ? v.split("").map((c) => c + c).join("") : v, 16);
-  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
-};
-
-export const rgba = (hex: string, a: number) => {
-  const [r, g, b] = hexToRgb(hex);
-  return `rgba(${r},${g},${b},${a})`;
-};
