@@ -11,6 +11,7 @@ import Marquee from "@/components/Marquee";
 import Particles from "@/components/vfx/Particles";
 import GoldContours from "@/components/anim/GoldContours";
 import OrbitRing from "@/components/anim/OrbitRing";
+import FeatureConstellation from "@/components/anim/FeatureConstellation";
 import ScrollPin, { ScrollPinPanel } from "@/components/anim/ScrollPin";
 import Leaderboard from "@/components/home/Leaderboard";
 import TrendingNow from "@/components/home/TrendingNow";
@@ -217,8 +218,16 @@ export default function Index() {
       <Marquee />
 
       {/* ================= FEATURES ================= */}
-      <section className="relative px-4 py-20 md:px-6 md:py-28">
+      <section className="relative overflow-hidden px-4 py-20 md:px-6 md:py-28">
+        {/* the hero's golden web, alive behind the features - nodes, filaments
+            and travelling light, straight from the reference artwork */}
+        <FeatureConstellation className="absolute inset-0" />
         <div className="absolute inset-0 starfield opacity-30 pointer-events-none" />
+        {/* the emblem's orbit system rides behind the heading - dashed ring
+            and the five icon satellites, dimmed so the cards stay readable */}
+        <div className="pointer-events-none absolute inset-0 opacity-25" aria-hidden="true">
+          <OrbitRing />
+        </div>
         <div className="relative mx-auto max-w-7xl">
           <motion.div
             initial={{ opacity: 0, y: 24 }}
