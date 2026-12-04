@@ -10,7 +10,8 @@ import { BULB_ART } from "@/assets/bulb-art";
  * video or photo media. Videos play on their own while the post is in
  * view (muted, looping) and pause the moment it scrolls away, like the
  * feeds everyone knows - wrapped fully in Invenity's own words.
- * Tapping a post opens the inventor behind it.
+ * Tapping a post carries you into The Network first, and from there
+ * straight on to the inventor's account.
  */
 
 interface MediaPost {
@@ -59,8 +60,10 @@ const SAMPLE_POSTS: MediaPost[] = [
   },
 ];
 
-/** Video that plays only while it is on screen - pauses on scroll away. */
-function AutoVideo({ src, poster }: { src: string; poster?: string | null }) {
+/** Video that plays only while it is on screen - pauses on scroll away.
+ *  Exported so the Network feed can reuse the exact same behaviour for
+ *  posts that arrive from the home page. */
+export function AutoVideo({ src, poster }: { src: string; poster?: string | null }) {
   const ref = useRef<HTMLVideoElement>(null);
 
   useEffect(() => {
@@ -149,16 +152,25 @@ function MediaCard({ post }: { post: MediaPost }) {
   if (post.inventorId) {
     return (
       <Link
-        to={`/inventor/${post.inventorId}`}
-        data-cursor="Meet the inventor"
+        to={`/network?open=${encodeURIComponent(post.id)}`}
+        data-cursor="See it in The Network"
         className={`${cardClass} block`}
-        aria-label={`Open ${post.name}'s profile`}
+        aria-label={`Open ${post.name}'s spark in The Network`}
       >
         {body}
       </Link>
     );
   }
-  return <div className={cardClass}>{body}</div>;
+  return (
+    <Link
+      to="/network"
+      data-cursor="Enter The Network"
+      className={`${cardClass} block`}
+      aria-label="Open The Network"
+    >
+      {body}
+    </Link>
+  );
 }
 
 export default function TrendingNow() {
@@ -230,7 +242,8 @@ export default function TrendingNow() {
           </h2>
           <p className="mx-auto mt-4 max-w-xl text-lg text-muted-foreground">
             The three sparks everyone is watching. They play as you scroll and
-            rest when you scroll away &mdash; tap one to meet the inventor behind it.
+            rest when you scroll away &mdash; tap one and The Network carries
+            you straight to the inventor's account.
           </p>
           {sample && (
             <p className="mt-3 inline-flex items-center gap-1.5 text-xs font-medium uppercase tracking-[0.14em] text-muted-foreground/80">
@@ -257,7 +270,7 @@ export default function TrendingNow() {
 
         <div className="mt-8 flex items-center justify-center gap-2 text-sm text-muted-foreground">
           <Eye className="h-4 w-4 text-accent/70" />
-          <span>Scroll away and they pause. Scroll back and they wake up.</span>
+          <span>Scroll away and they pause. Tap one and The Network opens the road to their account.</span>
         </div>
       </div>
     </section>

@@ -26,6 +26,10 @@ export function NeuronBulb() {
   // artwork underlay: only shown while it loads cleanly; on a 404 the
   // canvas-rendered heart carries the emblem on its own
   const [artOk, setArtOk] = useState(!!bulbUrl);
+  // when the artwork is on screen the canvas must NOT re-draw the web -
+  // the img already carries the filaments, and painting them twice (with
+  // the img breathing on top of a static canvas) read as a doubled image
+  const showArt = !!bulbUrl && artOk;
 
   const adj = useMemo(() => {
     const a: number[][] = BULB_NODES.map(() => []);
@@ -99,6 +103,11 @@ export function NeuronBulb() {
     };
 
     const buildStaticLayer = () => {
+      if (showArt) {
+        // the artwork img owns the static web; the canvas only adds motion
+        staticLayer = null;
+        return;
+      }
       const trailGold = isDark ? "245,197,66" : "178,124,10";
       staticLayer = document.createElement("canvas");
       staticLayer.width = Math.max(1, Math.round(W * dpr));
@@ -291,25 +300,31 @@ export function NeuronBulb() {
       ro.disconnect();
       io.disconnect();
     };
-  }, [isDark, adj]);
+  }, [isDark, adj, showArt]);
 
   return (
     <div className="relative w-full max-w-[340px] sm:max-w-[380px]">
-      <div ref={wrapRef} className="relative mx-auto aspect-[380/512] w-full">
+      {/* the breathing motion lives on the shared wrapper so the artwork and
+          the signal canvas bob as ONE unit - the pulses stay glued to the
+          filaments instead of drifting off them (that drift read as double) */}
+      <motion.div
+        ref={wrapRef}
+        className="relative mx-auto aspect-[380/512] w-full"
+        animate={{ y: [0, -10, 0] }}
+        transition={{ duration: 7, repeat: Infinity, ease: "easeInOut" }}
+      >
         {/* ambient glow behind the emblem */}
         <div className="animate-invenity-pulse absolute -inset-6 rounded-full bg-glow-radial blur-2xl" aria-hidden="true" />
 
         {/* the emblem artwork - generated SVG; hides itself cleanly when
             missing so the canvas heart takes over */}
-        {!!bulbUrl && artOk && (
-          <motion.img
+        {showArt && (
+          <img
             src={bulbUrl}
             alt="Invenity golden neural-network heart"
             draggable={false}
             onError={() => setArtOk(false)}
             className="absolute inset-0 h-full w-full select-none object-contain"
-            animate={{ y: [0, -10, 0] }}
-            transition={{ duration: 7, repeat: Infinity, ease: "easeInOut" }}
           />
         )}
 
@@ -319,7 +334,7 @@ export function NeuronBulb() {
           className="pointer-events-none absolute inset-0 h-full w-full"
           aria-hidden="true"
         />
-      </div>
+      </motion.div>
 
       {/* click the heart to flip light/dark - same switch as the navbar */}
       <motion.button
