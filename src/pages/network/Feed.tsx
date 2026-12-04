@@ -1,21 +1,137 @@
-import { Link } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
+import { ArrowUpRight, Heart, Image as ImageIcon, Lightbulb, Loader2, Rocket, Send, Sparkles } from "lucide-react";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
-import { Heart, Image as ImageIcon, Lightbulb, Rocket, Send } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
+import { fetchInvention, type InventionDetail } from "@/lib/api";
+import { AutoVideo } from "@/components/home/TrendingNow";
 
 /**
  * The Network feed goes live with the Turso-backed social tables
  * (posts, comments, likes). Until then: a graceful pre-launch state
  * with zero dead Supabase calls.
+ *
+ * Arriving from the home page with ?open=<post id> the feed greets you
+ * with that spark in a spotlight - watch it here, then one tap takes
+ * you on to the inventor's account.
  */
+
+/** The spark you tapped on the home page, staged here in The Network. */
+function HomeSpotlight() {
+  const [params] = useSearchParams();
+  const openId = params.get("open");
+  const [detail, setDetail] = useState<InventionDetail | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setDetail(null);
+    setFailed(false);
+    if (!openId) return;
+    let cancelled = false;
+    fetchInvention(openId)
+      .then((d) => {
+        if (!cancelled) setDetail(d);
+      })
+      .catch(() => {
+        if (!cancelled) setFailed(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [openId]);
+
+  if (!openId || failed) return null;
+
+  if (!detail) {
+    return (
+      <Card className="glass-strong animate-rise mb-6 flex items-center justify-center gap-3 p-8 text-muted-foreground">
+        <Loader2 className="h-5 w-5 animate-spin text-accent" />
+        <span className="text-sm">Fetching the spark you tapped&hellip;</span>
+      </Card>
+    );
+  }
+
+  const { invention, author } = detail;
+  const inventorName = author?.display_name || invention.author?.display_name || "Inventor";
+  const initial = inventorName.slice(0, 1).toUpperCase();
+  const accountTo = `/inventor/${invention.user_id}`;
+
+  return (
+    <Card className="glass-strong animate-rise mb-6 overflow-hidden p-0">
+      <div className="flex items-center gap-2 border-b border-border/60 px-5 py-3">
+        <Sparkles className="h-4 w-4 text-accent" />
+        <span className="text-xs font-bold uppercase tracking-[0.16em] gold-text">
+          Brought over from the home page
+        </span>
+      </div>
+
+      <div className="grid gap-0 sm:grid-cols-[minmax(0,1fr)_auto]">
+        {/* the spark itself - video autoplays here just like it did at home */}
+        <div className="relative aspect-video w-full overflow-hidden bg-secondary/40 sm:aspect-auto sm:min-h-[220px]">
+          {invention.video_url ? (
+            <AutoVideo src={invention.video_url} poster={invention.cover_image_url} />
+          ) : invention.cover_image_url ? (
+            <img
+              src={invention.cover_image_url}
+              alt={invention.title}
+              className="h-full w-full object-cover"
+            />
+          ) : (
+            <div className="flex h-full w-full items-center justify-center p-6 text-muted-foreground">
+              <Lightbulb className="h-10 w-10 text-accent/60" />
+            </div>
+          )}
+        </div>
+
+        <div className="flex flex-col justify-between gap-4 p-5 sm:w-72">
+          <div>
+            <h2 className="mb-1 text-lg font-bold leading-snug">{invention.title}</h2>
+            <p className="line-clamp-2 text-sm text-muted-foreground">{invention.description}</p>
+          </div>
+
+          <div>
+            {/* the inventor behind it - the second hop of the journey */}
+            <Link
+              to={accountTo}
+              data-cursor="Open the account"
+              className="mb-4 flex items-center gap-3 rounded-2xl border border-accent/30 bg-accent/5 p-3 transition-smooth hover:border-accent/60 hover:bg-accent/10"
+            >
+              <Avatar className="h-10 w-10 border-2 border-accent/50">
+                <AvatarFallback className="bg-primary/20 text-sm font-bold text-primary">
+                  {initial}
+                </AvatarFallback>
+              </Avatar>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-semibold">{inventorName}</span>
+                <span className="gold-text block text-xs">
+                  {author?.username ? `@${author.username}` : invention.author?.username ? `@${invention.author.username}` : "@inventor"}
+                </span>
+              </span>
+              <ArrowUpRight className="h-4 w-4 shrink-0 text-accent" />
+            </Link>
+
+            <Button asChild className="btn-shine w-full rounded-full bg-gradient-primary">
+              <Link to={accountTo} data-cursor="Meet the inventor">
+                Open {inventorName.split(" ")[0]}'s account <ArrowUpRight className="ml-2 h-4 w-4" />
+              </Link>
+            </Button>
+          </div>
+        </div>
+      </div>
+    </Card>
+  );
+}
+
 export default function Feed() {
   const { user } = useAuth();
 
   return (
     <div className="mx-auto w-full max-w-2xl px-4 py-6">
+      <HomeSpotlight />
+
       <Card className="glass-strong animate-rise mb-6 p-5">
         <div className="flex items-start gap-3">
           <Avatar className="h-10 w-10 border border-accent/30">
