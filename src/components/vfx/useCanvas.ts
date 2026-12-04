@@ -25,7 +25,6 @@ export function useCanvas(
     let draw: DrawFn | null = null;
     let w = 0;
     let h = 0;
-    let raf = 0;
 
     const resize = () => {
       const parent = canvas.parentElement;
@@ -35,12 +34,15 @@ export function useCanvas(
       canvas.height = Math.max(1, Math.floor(h * dpr));
       canvas.style.width = `${w}px`;
       canvas.style.height = `${h}px`;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       draw = setup(w, h);
     };
+
     resize();
     const ro = new ResizeObserver(resize);
-    ro.observe(canvas.parentElement ?? canvas);
+    if (canvas.parentElement) ro.observe(canvas.parentElement);
 
+    let raf = 0;
     const start = performance.now();
     const loop = (now: number) => {
       raf = requestAnimationFrame(loop);
@@ -59,3 +61,14 @@ export function useCanvas(
 
   return ref;
 }
+
+export const hexToRgb = (hex: string): [number, number, number] => {
+  const v = hex.replace("#", "");
+  const n = parseInt(v.length === 3 ? v.split("").map((c) => c + c).join("") : v, 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+};
+
+export const rgba = (hex: string, a: number) => {
+  const [r, g, b] = hexToRgb(hex);
+  return `rgba(${r},${g},${b},${a})`;
+};
