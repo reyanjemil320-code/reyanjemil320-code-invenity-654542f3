@@ -131,15 +131,19 @@
   }
 }
 
-/* ---- Orbiting satellite ring (components/anim/OrbitRing.tsx) ---- */
-.orbit-ring {
-  animation: orbit-rotate 45s linear infinite;
+/* ---- Orbiting satellite ring (components/anim/OrbitRing.tsx) ----
+   The dashed ring drifts very slowly; the five tiles hold the artwork's
+   fixed positions and bob in place. The bob animates the standalone
+   `translate` property so it composites with the tiles' inline
+   positioning transform instead of replacing it. */
+.orbit-dash {
+  animation: orbit-drift 120s linear infinite;
   will-change: transform;
 }
-.orbit-tile {
-  animation: orbit-counter 45s linear infinite;
+.orbit-bob {
+  animation: orbit-bob 6s ease-in-out infinite;
 }
-@keyframes orbit-rotate {
+@keyframes orbit-drift {
   from {
     transform: rotate(0deg);
   }
@@ -147,11 +151,12 @@
     transform: rotate(360deg);
   }
 }
-@keyframes orbit-counter {
-  from {
-    transform: rotate(0deg);
+@keyframes orbit-bob {
+  0%,
+  100% {
+    translate: 0 0;
   }
-  to {
-    transform: rotate(-360deg);
+  50% {
+    translate: 0 -7px;
   }
 }
