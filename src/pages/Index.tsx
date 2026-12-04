@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ArrowRight, Sparkles, Lightbulb, Network, Trophy, Brain, Zap, Users, Compass, ArrowUpRight } from "lucide-react";
+import { ArrowRight, Sparkles, Lightbulb, Network, Brain, Zap, Users, Compass, ArrowUpRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { motion } from "framer-motion";
@@ -12,29 +12,26 @@ import Particles from "@/components/vfx/Particles";
 import GoldContours from "@/components/anim/GoldContours";
 import OrbitRing from "@/components/anim/OrbitRing";
 import ScrollPin, { ScrollPinPanel } from "@/components/anim/ScrollPin";
+import Leaderboard from "@/components/home/Leaderboard";
+import TrendingNow from "@/components/home/TrendingNow";
 import { fetchJson, type SiteStats } from "@/lib/api";
 import { useAuth } from "@/hooks/useAuth";
 
+// The two static feature cards - Showcase and Connect only. AI Brainstorm
+// and Spark Arena live in the sideways gallery below (they were duplicated
+// here before, which made the page feel like the same data twice).
 const features = [
   {
     icon: Lightbulb,
     title: "Showcase Your Ideas",
     desc: "Post inventions with images and full technical details. Get discovered by collaborators and investors.",
+    cursor: "Show it off",
   },
   {
     icon: Network,
     title: "Connect with Inventors",
     desc: "Join The Network \u2014 a feed, profiles, and direct messages built for the inventor community.",
-  },
-  {
-    icon: Brain,
-    title: "AI Brainstorm",
-    desc: "Bounce ideas off our AI co-creator. Refine concepts, explore use cases, and uncover blind spots instantly.",
-  },
-  {
-    icon: Trophy,
-    title: "Spark Arena",
-    desc: "Battle ideas head-to-head. The community votes \u2014 best inventions rise to the top of the leaderboard.",
+    cursor: "Meet the inventors",
   },
 ];
 
@@ -233,7 +230,7 @@ export default function Index() {
               From spark to prototype, Invenity gives you the tools and community to make it real.
             </p>
           </motion.div>
-          <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-4">
+          <div className="mx-auto grid max-w-4xl gap-6 md:grid-cols-2">
             {features.map((f, i) => (
               <motion.div
                 key={f.title}
@@ -244,7 +241,7 @@ export default function Index() {
                 className="animate-antigravity h-full"
                 style={{ animationDelay: `${i * 1.2}s` }}
               >
-                <Card className="card-lift anim-frame group h-full cursor-default bg-card/70 p-6 backdrop-blur-sm">
+                <Card data-cursor={f.cursor} className="card-lift anim-frame group h-full cursor-default bg-card/70 p-6 backdrop-blur-sm">
                   <div className="mb-4 inline-flex h-12 w-12 items-center justify-center rounded-xl border border-accent/30 bg-accent/10 text-accent transition-smooth group-hover:scale-110 group-hover:glow-gold">
                     <f.icon className="h-6 w-6" />
                   </div>
@@ -331,6 +328,12 @@ export default function Index() {
           </div>
         </div>
       </section>
+
+      {/* ================= SPARK ARENA LEADERBOARD ================= */}
+      <Leaderboard />
+
+      {/* ================= MOST LOVED FROM THE NETWORK ================= */}
+      <TrendingNow />
 
       <Footer />
     </div>
