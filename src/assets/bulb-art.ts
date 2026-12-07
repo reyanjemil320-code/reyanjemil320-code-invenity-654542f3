@@ -1,18 +1,14 @@
 import { BULB_EDGES, BULB_NODES, BULB_IMG_H, BULB_IMG_W } from "./bulb-graph";
 
 /**
- * INVENITY artwork - the golden neural-network HEART emblem.
+ * INVENITY artwork - the golden neural-network LIGHTBULB emblem.
  *
- * History note: this file used to carry the artwork as a ~24 KB base64
- * data URI, and twice a push silently dropped a couple of characters
- * mid-stream, corrupting the PNG so the emblem silently fell back to the
- * canvas mesh. Lesson learned - the artwork is now GENERATED here at
- * runtime as a crisp vector SVG data URI, traced from the exact same
- * heart mesh that the canvas animation and the logo fallback use.
- * Nothing to corrupt, no broken path, same golden look at every size.
- *
- * Geometry matches bulb-graph.ts (the 380x512 frame), so the canvas
- * signal layer aligns with the art.
+ * The artwork is GENERATED here at runtime as a crisp vector SVG data URI,
+ * traced from the exact same bulb mesh that the canvas animation and the
+ * logo fallback use (bulb-graph.ts). Nothing to corrupt, no broken path,
+ * same golden look at every size. Geometry matches the 380x512 frame, so
+ * the canvas signal layer aligns with the art: dome web, throat, screw
+ * threads with crossing X diagonals, cap line and tip triangle.
  */
 const W = BULB_IMG_W;
 const H = BULB_IMG_H;
@@ -33,9 +29,9 @@ const svg =
   `<defs>` +
   `<filter id="bulbGlow" x="-60%" y="-60%" width="220%" height="220%">` +
   `<feGaussianBlur stdDeviation="6"/></filter>` +
-  `<radialGradient id="bulbAmbient" cx="50%" cy="42%" r="55%">` +
-  `<stop offset="0%" stop-color="#F5C242" stop-opacity="0.28"/>` +
-  `<stop offset="55%" stop-color="#F5C242" stop-opacity="0.10"/>` +
+  `<radialGradient id="bulbAmbient" cx="50%" cy="38%" r="55%">` +
+  `<stop offset="0%" stop-color="#F5C242" stop-opacity="0.26"/>` +
+  `<stop offset="55%" stop-color="#F5C242" stop-opacity="0.09"/>` +
   `<stop offset="100%" stop-color="#F5C242" stop-opacity="0"/></radialGradient>` +
   `</defs>` +
   `<rect width="${W}" height="${H}" fill="url(#bulbAmbient)"/>` +

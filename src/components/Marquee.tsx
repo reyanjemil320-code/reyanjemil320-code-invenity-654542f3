@@ -1,10 +1,12 @@
 /**
- * Twin ticker rows - the marquee from the reference video.
- * The silver row slides left, the gold row slides right; both loop
- * seamlessly and always keep moving (motion stays on everywhere).
+ * Twin ticker rows - the marquee from the reference video, upgraded to the
+ * 3D MOTION shot: both rows lean back on a shared perspective plane and
+ * slide in opposite directions, so the wall of words recedes into depth
+ * like the Slosh Seltzers wall. Both loop seamlessly and crawl slowly
+ * (instead of freezing solid) under prefers-reduced-motion.
  */
 
-const ROW_ONE = ["Share your genius", "Vote on ideas", "Collaborate", "Build the future"];
+const ROW_ONE = ["Join us", "Vote on ideas", "Collaborate", "Build the future"];
 const ROW_TWO = ["Inventor's club", "The Network", "Spark Arena", "AI Brainstorm"];
 
 function TickerRow({
@@ -22,7 +24,7 @@ function TickerRow({
   const group = Array.from({ length: 3 }, () => items).flat();
 
   return (
-    <div className="flex select-none overflow-hidden">
+    <div className="marquee-row flex select-none overflow-hidden">
       <div className={`marquee-track flex w-max items-center ${reverse ? "marquee-reverse" : ""}`}>
         {[0, 1].map((copy) => (
           <div key={copy} className="flex items-center" aria-hidden={copy === 1}>
@@ -49,7 +51,7 @@ function TickerRow({
 
 export default function Marquee({ className = "" }: { className?: string }) {
   return (
-    <div className={`relative overflow-hidden py-10 md:py-14 ${className}`} aria-label="Invenity highlights">
+    <div className={`marquee-3d relative overflow-hidden py-10 md:py-14 ${className}`} aria-label="Invenity highlights">
       <div className="flex flex-col gap-4 md:gap-6">
         <TickerRow items={ROW_ONE} />
         <TickerRow items={ROW_TWO} gold reverse />
