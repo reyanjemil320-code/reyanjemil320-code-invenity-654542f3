@@ -1,8 +1,7 @@
 /**
- * Twin ticker rows - the marquee from the reference video, upgraded to the
- * 3D MOTION shot: both rows lean back on a shared perspective plane and
- * slide in opposite directions, so the wall of words recedes into depth
- * like the Slosh Seltzers wall. Both loop seamlessly and crawl slowly
+ * Twin ticker rows - the marquee from the reference video, compact cut:
+ * smaller type, tighter stars and a slimmer strip, so it accents the page
+ * instead of dominating it. Both rows loop seamlessly and crawl slowly
  * (instead of freezing solid) under prefers-reduced-motion.
  */
 
@@ -31,13 +30,13 @@ function TickerRow({
             {group.map((item, i) => (
               <span key={`${copy}-${i}`} className="flex items-center whitespace-nowrap">
                 <span
-                  className={`text-4xl font-extrabold uppercase leading-none tracking-tight md:text-6xl ${
+                  className={`text-xl font-extrabold uppercase leading-none tracking-tight md:text-2xl ${
                     gold ? "gold-text" : "text-foreground"
                   }`}
                 >
                   {item}
                 </span>
-                <span className="mx-6 text-2xl text-accent md:mx-10 md:text-4xl" aria-hidden="true">
+                <span className="mx-4 text-sm text-accent md:mx-6 md:text-lg" aria-hidden="true">
                   &#10022;
                 </span>
               </span>
@@ -51,8 +50,8 @@ function TickerRow({
 
 export default function Marquee({ className = "" }: { className?: string }) {
   return (
-    <div className={`marquee-3d relative overflow-hidden py-10 md:py-14 ${className}`} aria-label="Invenity highlights">
-      <div className="flex flex-col gap-4 md:gap-6">
+    <div className={`marquee-3d relative overflow-hidden py-5 md:py-6 ${className}`} aria-label="Invenity highlights">
+      <div className="flex flex-col gap-2.5 md:gap-3">
         <TickerRow items={ROW_ONE} />
         <TickerRow items={ROW_TWO} gold reverse />
       </div>
