@@ -22,8 +22,12 @@ interface CardWheelProps {
  * cards ride a golden wheel that TURNS AS YOU SCROLL, one card at each
  * quarter turn; when a full revolution completes, the pin releases and
  * the page simply continues downward. Every card stays upright while the
- * wheel spins (the card counter-rotates against the wheel), so each one
- * is readable wherever it sits on the arc.
+ * wheel spins, so each one is readable wherever it sits on the arc.
+ *
+ * Upright math: the slot wrapper carries the card's static angle on the
+ * circle, an inner div cancels that static angle, and a motion.div
+ * cancels the wheel's live spin - net on-screen rotation of every card
+ * is zero at every scroll position.
  *
  * - One shared scroll progress drives both the wheel rotation and the
  *   counter-rotation - no rAF of our own, framer-motion maps scroll
@@ -126,19 +130,22 @@ export default function CardWheel({ cards, heading, sub }: CardWheelProps) {
                   transform: `translate(-50%, -50%) rotate(${step * i}deg) translateY(calc(var(--iv-wheel) / -2))`,
                 }}
               >
-                {/* counter-rotation keeps the card upright on the arc */}
-                <motion.div style={{ rotate: counter }}>
-                  <Card
-                    data-cursor={f.cursor}
-                    className="card-lift anim-frame group cursor-default bg-card/80 p-5 backdrop-blur-md elegant-shadow"
-                  >
-                    <div className="mb-3 inline-flex h-11 w-11 items-center justify-center rounded-xl border border-accent/30 bg-accent/10 text-accent transition-smooth group-hover:scale-110 group-hover:glow-gold">
-                      <f.icon className="h-5 w-5" />
-                    </div>
-                    <h3 className="mb-1.5 text-base font-semibold">{f.title}</h3>
-                    <p className="text-xs leading-relaxed text-muted-foreground sm:text-[13px]">{f.desc}</p>
-                  </Card>
-                </motion.div>
+                {/* cancel this slot's static angle, then cancel the wheel's
+                    spin - together they keep the card upright on the arc */}
+                <div style={{ transform: `rotate(${-step * i}deg)` }}>
+                  <motion.div style={{ rotate: counter }}>
+                    <Card
+                      data-cursor={f.cursor}
+                      className="card-lift anim-frame group cursor-default bg-card/80 p-5 backdrop-blur-md elegant-shadow"
+                    >
+                      <div className="mb-3 inline-flex h-11 w-11 items-center justify-center rounded-xl border border-accent/30 bg-accent/10 text-accent transition-smooth group-hover:scale-110 group-hover:glow-gold">
+                        <f.icon className="h-5 w-5" />
+                      </div>
+                      <h3 className="mb-1.5 text-base font-semibold">{f.title}</h3>
+                      <p className="text-xs leading-relaxed text-muted-foreground sm:text-[13px]">{f.desc}</p>
+                    </Card>
+                  </motion.div>
+                </div>
               </div>
             ))}
           </motion.div>
