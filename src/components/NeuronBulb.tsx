@@ -7,8 +7,14 @@ import { useTheme } from "@/components/theme-provider";
 /**
  * The INVENITY emblem as a living heart of neurons: light pulses travel
  * from node to node along the exact filaments of the artwork (graph
- * pre-extracted into bulb-graph.ts), synapses flash when a signal
- * arrives, and clicking the bulb flips light/dark mode.
+ * pre-extracted into bulb-graph.ts) and synapses flash when a signal
+ * arrives.
+ *
+ * The bulb used to be a second light/dark switch (click to flip the
+ * theme) - that made TWO entries into light mode alongside the navbar
+ * toggle, and a stray click on the hero silently flipped the whole site.
+ * The emblem is now purely the living artwork: one theme switch, in the
+ * navbar, where a switch belongs.
  *
  * Performance notes (this hero canvas used to eat RAM):
  *  - every glow is a pre-rendered sprite blitted with drawImage, so the
@@ -21,7 +27,7 @@ import { useTheme } from "@/components/theme-provider";
 export function NeuronBulb() {
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const { resolvedTheme, setTheme } = useTheme();
+  const { resolvedTheme } = useTheme();
   const isDark = resolvedTheme === "dark";
   // artwork underlay: only shown while it loads cleanly; on a 404 the
   // canvas-rendered heart carries the emblem on its own
@@ -39,8 +45,6 @@ export function NeuronBulb() {
     });
     return a;
   }, []);
-
-  const toggleTheme = () => setTheme(isDark ? "light" : "dark");
 
   useEffect(() => {
     const wrap = wrapRef.current;
@@ -335,20 +339,6 @@ export function NeuronBulb() {
           aria-hidden="true"
         />
       </motion.div>
-
-      {/* click the heart to flip light/dark - same switch as the navbar */}
-      <motion.button
-        type="button"
-        aria-label="Toggle light and dark mode"
-        aria-pressed={!isDark}
-        title="Click to flip the lights"
-        data-cursor="Flip the lights"
-        onClick={toggleTheme}
-        className="absolute inset-0 z-10 cursor-pointer rounded-2xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent/70"
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        transition={{ duration: 0.9, delay: 0.35 }}
-      />
     </div>
   );
 }
