@@ -1,175 +1,158 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { Crown, Loader2, Medal, Zap } from "lucide-react";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { motion } from "framer-motion";
+import { Trophy, Zap, ArrowUpRight, Swords } from "lucide-react";
 import { fetchInventions, fetchVotesTally, type Invention } from "@/lib/api";
+import { useTheme } from "@/components/theme-provider";
 
 /**
- * The Spark Arena leaderboard - the inventors whose ideas collected the
- * most community votes. Live data comes straight from the Arena tally;
- * while the real board is still empty, a clearly-marked sample keeps the
- * section alive and shows the shape of things to come.
+ * SPARK ARENA LEADERBOARD - live from the arena's vote tally.
+ * Every head-to-head battle in Spark Arena casts a vote; the ideas with
+ * the most wins rise here. Rows draw in as the section scrolls into view,
+ * the score bars fill like the reference video's stat lines, and the
+ * whole board links straight into the arena.
+ *
+ * RAM discipline: one fetch pair on mount, CSS/transform animations only,
+ * no intervals, no canvases.
  */
-interface Row {
-  inventionId?: string;
-  inventorId?: string;
-  name: string;
-  handle: string;
-  title: string;
-  votes: number;
-  sample?: boolean;
-}
 
-const SAMPLE_ROWS: Row[] = [
-  { name: "Ada Lumen", handle: "@adalumen", title: "A solar sponge that drinks fog", votes: 128, sample: true },
-  { name: "Niko Sparks", handle: "@nikosparks", title: "Pocket wind turbine for balconies", votes: 96, sample: true },
-  { name: "Hedy Wavelength", handle: "@heddywl", title: "Mesh radios that hop frequencies", votes: 74, sample: true },
-  { name: "Archie Lever", handle: "@archie", title: "A crane that folds into a backpack", votes: 51, sample: true },
-  { name: "Vera Gearloose", handle: "@gearloose", title: "Self-watering planter from scrap", votes: 37, sample: true },
-];
-
-const rankStyles = [
-  { icon: Crown, text: "gold-text" },
-  { icon: Medal, text: "text-slate-300" },
-  { icon: Medal, text: "text-amber-700" },
+const RANK_STYLE = [
+  { ring: "border-accent/70", chip: "bg-accent text-[hsl(228_60%_6%)]", glow: "shadow-[0_0_28px_-6px_hsl(42_96%_58%/0.8)]" },
+  { ring: "border-foreground/25", chip: "bg-foreground/80 text-background", glow: "" },
+  { ring: "border-primary/50", chip: "bg-primary text-white", glow: "" },
 ];
 
 export default function Leaderboard() {
-  const [rows, setRows] = useState<Row[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [sample, setSample] = useState(false);
+  const [inventions, setInventions] = useState<Invention[]>([]);
+  const [tally, setTally] = useState<Record<string, number>>({});
+  const [loaded, setLoaded] = useState(false);
+  const { resolvedTheme } = useTheme();
+  const isDark = resolvedTheme === "dark";
 
   useEffect(() => {
-    let cancelled = false;
-    const load = async () => {
-      try {
-        const [tally, inventions] = await Promise.all([
-          fetchVotesTally(),
-          fetchInventions({ limit: 60 }),
-        ]);
-        if (cancelled) return;
-        const ranked = inventions
-          .map((inv: Invention) => ({ inv, votes: tally[inv.id] ?? 0 }))
-          .filter((r) => r.votes > 0)
-          .sort((a, b) => b.votes - a.votes)
-          .slice(0, 5);
-        if (ranked.length === 0) {
-          setSample(true);
-          setRows(SAMPLE_ROWS);
-        } else {
-          setRows(
-            ranked.map(({ inv, votes }) => ({
-              inventionId: inv.id,
-              inventorId: inv.user_id,
-              name: inv.author?.display_name || "Inventor",
-              handle: inv.author?.username ? `@${inv.author.username}` : "@inventor",
-              title: inv.title,
-              votes,
-            })),
-          );
-        }
-      } catch {
-        if (!cancelled) {
-          setSample(true);
-          setRows(SAMPLE_ROWS);
-        }
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    };
-    void load();
+    let alive = true;
+    Promise.all([fetchInventions({ limit: 40 }), fetchVotesTally()])
+      .then(([items, votes]) => {
+        if (!alive) return;
+        setInventions(items);
+        setTally(votes);
+      })
+      .catch(() => {})
+      .finally(() => alive && setLoaded(true));
     return () => {
-      cancelled = true;
+      alive = false;
     };
   }, []);
 
+  const rows = useMemo(() => {
+    const scored = inventions
+      .map((item) => ({ item, score: tally[item.id] ?? 0 }))
+      .filter((r) => r.score > 0)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 5);
+    // no votes yet - fall back to the most viewed ideas so the board is alive
+    if (scored.length >= 3) return scored;
+    const viewed = inventions
+      .filter((i) => !scored.some((s) => s.item.id === i.id))
+      .sort((a, b) => b.views - a.views)
+      .slice(0, 5 - scored.length)
+      .map((item) => ({ item, score: tally[item.id] ?? 0 }));
+    return [...scored, ...viewed].slice(0, 5);
+  }, [inventions, tally]);
+
+  const top = rows[0]?.score ?? 0;
+
   return (
     <section className="relative px-4 py-20 md:px-6 md:py-28" aria-label="Spark Arena leaderboard">
-      <div className="absolute inset-0 starfield opacity-20 pointer-events-none" />
-      <div className="relative mx-auto max-w-4xl">
-        <div className="mb-10 text-center">
-          <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-accent/40 bg-accent/10 px-4 py-1.5 text-xs font-semibold tracking-wide gold-text">
-            <Zap className="h-3.5 w-3.5" />
-            SPARK ARENA
-          </div>
-          <h2 className="text-3xl font-bold md:text-5xl">
-            The inventor <span className="gold-text">leaderboard</span>
-          </h2>
-          <p className="mx-auto mt-4 max-w-xl text-lg text-muted-foreground">
-            The most-sparked ideas of the season, ranked by community votes.
-            Vote in the Arena to push your favourite up the board.
-          </p>
-          {sample && (
-            <p className="mt-3 inline-flex items-center gap-1.5 text-xs font-medium uppercase tracking-[0.14em] text-muted-foreground/80">
-              <span className="rounded-full border border-accent/30 px-2 py-0.5 text-accent/80">Sample</span>
-              real Arena votes take over automatically
+      <div className="mx-auto max-w-5xl">
+        <motion.div
+          initial={{ opacity: 0, y: 28 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true, margin: "-80px" }}
+          transition={{ duration: 0.75, ease: [0.22, 1, 0.36, 1] }}
+          className="mb-12 flex flex-col items-start justify-between gap-6 md:flex-row md:items-end"
+        >
+          <div>
+            <div className="mb-3 inline-flex items-center gap-2 rounded-full border border-accent/40 bg-accent/10 px-4 py-1.5 text-xs font-semibold tracking-wide gold-text">
+              <Swords className="h-3.5 w-3.5" /> SPARK ARENA &mdash; LIVE STANDINGS
+            </div>
+            <h2 className="text-3xl font-bold md:text-5xl">
+              The strongest ideas, <span className="gold-text">voted by inventors</span>
+            </h2>
+            <p className="mt-3 max-w-xl text-lg text-muted-foreground">
+              Two ideas enter, one spark flies. Every arena battle moves this board in real time.
             </p>
-          )}
-        </div>
+          </div>
+          <Link
+            to="/spark-arena"
+            data-cursor="Enter the arena"
+            className="group inline-flex items-center gap-1.5 rounded-full border border-accent/50 px-5 py-2.5 text-sm font-semibold text-accent transition-smooth hover:bg-accent/10 hover:glow-gold"
+          >
+            Vote in the arena <ArrowUpRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+          </Link>
+        </motion.div>
 
         <div className="overflow-hidden rounded-3xl border border-border/60 bg-card/70 backdrop-blur-xl elegant-shadow">
-          {loading ? (
-            <div className="flex items-center justify-center gap-3 p-14 text-muted-foreground">
-              <Loader2 className="h-5 w-5 animate-spin text-accent" />
-              <span className="text-sm">Reading the Arena tally&hellip;</span>
+          {!loaded ? (
+            <div className="flex items-center gap-3 px-8 py-14 text-muted-foreground">
+              <Zap className="h-4 w-4 animate-pulse text-accent" /> Reading the arena&hellip;
+            </div>
+          ) : rows.length === 0 ? (
+            <div className="px-8 py-14 text-center text-muted-foreground">
+              No battles yet &mdash; be the first spark.{" "}
+              <Link to="/spark-arena" className="gold-text font-semibold">Open the arena</Link>
             </div>
           ) : (
             <ol className="divide-y divide-border/50">
-              {rows.map((row, i) => {
-                const rank = rankStyles[i] ?? null;
-                const RankIcon = rank?.icon ?? Medal;
-                const inner = (
-                  <>
-                    <span className="flex w-10 shrink-0 items-center justify-center">
-                      <RankIcon className={`h-6 w-6 ${rank ? rank.text : "text-muted-foreground/50"}`} />
-                    </span>
-                    <Avatar className="h-11 w-11 border-2 border-accent/40 ring-2 ring-accent/10">
-                      <AvatarImage src={undefined} alt={row.name} />
-                      <AvatarFallback className="bg-primary/15 text-sm font-bold text-primary">
-                        {row.name.slice(0, 1).toUpperCase()}
-                      </AvatarFallback>
-                    </Avatar>
-                    <span className="min-w-0 flex-1">
-                      <span className="flex items-baseline gap-2">
-                        <span className="truncate font-semibold">{row.name}</span>
-                        <span className="gold-text shrink-0 text-xs font-medium">{row.handle}</span>
-                      </span>
-                      <span className="mt-0.5 block truncate text-sm text-muted-foreground">{row.title}</span>
-                    </span>
-                    <span className="flex shrink-0 items-center gap-1.5 rounded-full border border-accent/30 bg-accent/10 px-3 py-1.5 text-sm font-bold text-accent">
-                      <Zap className="h-3.5 w-3.5" />
-                      {row.votes.toLocaleString()}
-                    </span>
-                  </>
-                );
-                const rowClass =
-                  "flex items-center gap-4 px-5 py-4 transition-smooth hover:bg-secondary/40 sm:px-7";
+              {rows.map(({ item, score }, i) => {
+                const pct = top > 0 ? Math.max(8, Math.round((score / top) * 100)) : 8;
+                const rank = RANK_STYLE[i] ?? RANK_STYLE[2];
                 return (
-                  <li key={`${row.handle}-${i}`}>
-                    {row.inventionId ? (
-                      <Link
-                        to={`/inventions/${row.inventionId}`}
-                        data-cursor="See the invention"
-                        className={rowClass}
+                  <motion.li
+                    key={item.id}
+                    initial={{ opacity: 0, x: -28 }}
+                    whileInView={{ opacity: 1, x: 0 }}
+                    viewport={{ once: true, margin: "-40px" }}
+                    transition={{ duration: 0.55, delay: i * 0.09, ease: [0.22, 1, 0.36, 1] }}
+                  >
+                    <Link
+                      to={`/inventions/${item.id}`}
+                      data-cursor={i === 0 ? "The reigning spark" : "See the idea"}
+                      className="group flex items-center gap-4 px-5 py-5 transition-smooth hover:bg-accent/5 md:gap-6 md:px-8"
+                    >
+                      <span
+                        className={`inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border text-base font-extrabold ${rank.ring} ${rank.chip} ${i === 0 ? rank.glow : ""}`}
                       >
-                        {inner}
-                      </Link>
-                    ) : (
-                      <div className={`${rowClass} ${row.sample ? "opacity-90" : ""}`}>{inner}</div>
-                    )}
-                  </li>
+                        {i === 0 ? <Trophy className="h-5 w-5" /> : String(i + 1).padStart(2, "0")}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-baseline justify-between gap-4">
+                          <h3 className="truncate text-base font-semibold md:text-lg">{item.title}</h3>
+                          <span className="shrink-0 text-sm font-bold gold-text md:text-base">
+                            {score} {score === 1 ? "win" : "wins"}
+                          </span>
+                        </div>
+                        <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-muted">
+                          <motion.div
+                            className={`h-full rounded-full ${i === 0 ? "bg-gradient-gold" : isDark ? "bg-accent/50" : "bg-accent/60"}`}
+                            initial={{ width: 0 }}
+                            whileInView={{ width: `${pct}%` }}
+                            viewport={{ once: true }}
+                            transition={{ duration: 1.1, delay: 0.25 + i * 0.1, ease: [0.22, 1, 0.36, 1] }}
+                          />
+                        </div>
+                        <p className="mt-1.5 truncate text-xs text-muted-foreground md:text-sm">
+                          {item.author?.display_name || item.author?.username || "Anonymous inventor"} &middot; {item.category}
+                        </p>
+                      </div>
+                      <ArrowUpRight className="h-4 w-4 shrink-0 text-muted-foreground transition-smooth group-hover:text-accent" />
+                    </Link>
+                  </motion.li>
                 );
               })}
             </ol>
           )}
         </div>
-
-        <p className="mt-5 text-center text-sm text-muted-foreground">
-          Two ideas enter, one spark flies.{" "}
-          <Link to="/spark-arena" data-cursor="Enter the arena" className="gold-text font-semibold hover:underline">
-            Cast your vote in the Arena
-          </Link>
-        </p>
       </div>
     </section>
   );

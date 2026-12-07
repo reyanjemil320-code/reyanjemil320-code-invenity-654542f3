@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Menu, X, LogOut, User, Shield, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Logo } from "./Logo";
+import { LogoConstellation } from "./LogoConstellation";
 import { ThemeToggle } from "./ThemeToggle";
 import { useAuth } from "@/hooks/useAuth";
 import {
@@ -15,11 +15,11 @@ import {
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 
 const navLinks = [
-  { label: "Home", path: "/", cursor: "You are home" },
-  { label: "Browse", path: "/browse", cursor: "Browse the archive" },
-  { label: "Network", path: "/network", cursor: "Open The Network" },
-  { label: "Spark Arena", path: "/spark-arena", cursor: "Enter the arena" },
-  { label: "AI Brainstorm", path: "/ai-brainstorm", cursor: "Meet the co-creator" },
+  { label: "Home", path: "/" },
+  { label: "Browse", path: "/browse" },
+  { label: "Network", path: "/network" },
+  { label: "Spark Arena", path: "/spark-arena" },
+  { label: "AI Brainstorm", path: "/ai-brainstorm" },
 ];
 
 export function Navbar() {
@@ -59,14 +59,13 @@ export function Navbar() {
       {/* faint gold hairline on top */}
       <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-accent/40 to-transparent" />
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 md:px-6">
-        <Logo />
+        <LogoConstellation />
 
         <nav className="hidden items-center gap-1 md:flex">
           {!inNetwork && navLinks.map((link) => (
             <Link
               key={link.path}
               to={link.path}
-              data-cursor={link.cursor}
               className={`rounded-full px-3.5 py-2 text-sm font-medium transition-smooth ${
                 isActive(link.path)
                   ? "bg-gradient-primary text-white shadow-[0_6px_20px_-6px_hsl(var(--primary)/0.6)]"
@@ -83,13 +82,13 @@ export function Navbar() {
           {user ? (
             <>
               <Button asChild size="sm" className="btn-shine hidden rounded-full md:inline-flex">
-                <Link to="/post" data-cursor="Share your genius">
+                <Link to="/post">
                   <Sparkles className="mr-1.5 h-3.5 w-3.5" /> Post Idea
                 </Link>
               </Button>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <Button variant="ghost" size="icon" className="rounded-full" data-cursor="That's you">
+                  <Button variant="ghost" size="icon" className="rounded-full">
                     <Avatar className="h-8 w-8 ring-2 ring-accent/50 transition-smooth hover:ring-accent">
                       <AvatarFallback className="bg-primary/15 text-xs font-bold text-primary">
                         {(user.displayName || user.email || "?").charAt(0).toUpperCase()}
@@ -119,7 +118,7 @@ export function Navbar() {
             </>
           ) : (
             <Button asChild size="sm" className="btn-shine rounded-full glow-shadow">
-              <Link to="/auth" data-cursor="Join us">Sign In</Link>
+              <Link to="/auth">Sign In</Link>
             </Button>
           )}
           <Button
@@ -128,7 +127,6 @@ export function Navbar() {
             className="md:hidden"
             onClick={() => setMobileOpen(!mobileOpen)}
             aria-label="Menu"
-            data-cursor="Menu"
           >
             {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
           </Button>
@@ -142,7 +140,6 @@ export function Navbar() {
               <Link
                 key={link.path}
                 to={link.path}
-                data-cursor={link.cursor}
                 className={`rounded-xl px-4 py-3 text-sm font-medium transition-smooth ${
                   isActive(link.path)
                     ? "bg-gradient-primary text-white"
@@ -155,7 +152,6 @@ export function Navbar() {
             {user ? (
               <Link
                 to="/post"
-                data-cursor="Share your genius"
                 className="rounded-xl bg-gradient-gold px-4 py-3 text-sm font-semibold text-[hsl(228_60%_6%)]"
               >
                 + Post Idea
@@ -163,7 +159,6 @@ export function Navbar() {
             ) : (
               <Link
                 to="/auth"
-                data-cursor="Join us"
                 className="rounded-xl bg-gradient-primary px-4 py-3 text-sm font-semibold text-white"
               >
                 Sign In
