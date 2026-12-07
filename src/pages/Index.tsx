@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { ArrowRight, Sparkles, Lightbulb, Network, Brain, Zap, Users, Compass, ArrowUpRight } from "lucide-react";
+import { ArrowRight, Sparkles, Lightbulb, Network, Brain, Zap, Users, Compass, ArrowUpRight, MessagesSquare, Wrench } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { motion } from "framer-motion";
 import { Link } from "react-router-dom";
 import { Navbar } from "@/components/Navbar";
@@ -12,7 +11,7 @@ import Particles from "@/components/vfx/Particles";
 import GoldContours from "@/components/anim/GoldContours";
 import FeatureConstellation from "@/components/anim/FeatureConstellation";
 import Preloader from "@/components/anim/Preloader";
-import TiltCard from "@/components/anim/TiltCard";
+import CardWheel, { type WheelCard } from "@/components/anim/CardWheel";
 import ScrollPin, { ScrollPinPanel } from "@/components/anim/ScrollPin";
 import HoverGrid from "@/components/anim/HoverGrid";
 import Leaderboard from "@/components/home/Leaderboard";
@@ -21,10 +20,12 @@ import { fetchJson, type SiteStats } from "@/lib/api";
 import { useAuth } from "@/hooks/useAuth";
 import { useTheme } from "@/components/theme-provider";
 
-// The two static feature cards - Showcase and Connect only. AI Brainstorm
-// and Spark Arena live in the sideways gallery below (they were duplicated
-// here before, which made the page feel like the same data twice).
-const features = [
+// THE CARD WHEEL DECK - four cards that ride the scroll-driven wheel.
+// Showcase and Connect came first; two more complete the revolution.
+// AI Brainstorm and Spark Arena live in the sideways gallery below (they
+// were duplicated here before, which made the page feel like the same
+// data twice).
+const features: WheelCard[] = [
   {
     icon: Lightbulb,
     title: "Showcase Your Ideas",
@@ -36,6 +37,18 @@ const features = [
     title: "Connect with Inventors",
     desc: "Join The Network \u2014 a feed, profiles, and direct messages built for the inventor community.",
     cursor: "Meet the inventors",
+  },
+  {
+    icon: MessagesSquare,
+    title: "Feedback That Sharpens",
+    desc: "Votes, comments and AI review loops turn a rough sketch into a pitch that lands.",
+    cursor: "Get sharper",
+  },
+  {
+    icon: Wrench,
+    title: "From Sketch to Prototype",
+    desc: "Track versions, attach files and walk the build from napkin sketch to working demo.",
+    cursor: "Build it real",
   },
 ];
 
@@ -131,8 +144,11 @@ export default function Index() {
       <Preloader onDone={handleBooted} />
       <Navbar />
 
-      {/* ================= HERO ================= */}
-      <section className="relative overflow-hidden bg-gradient-hero">
+      {/* ================= HERO =================
+          ONE background for the whole page: no section tints, no gradient
+          shifts, no divider lines - the content slides over a single
+          uninterrupted colour, top to bottom. */}
+      <section className="relative overflow-hidden">
         {/* interactive antigravity particles - gold dust that dodges the cursor.
             colours follow the theme: bright gold on midnight, deep gold on ivory */}
         <Particles
@@ -146,12 +162,6 @@ export default function Index() {
         {/* sweeping topographic contour arcs - the editorial signature layer */}
         <GoldContours className="absolute inset-0 opacity-80" />
         <div className="absolute inset-0 starfield pointer-events-none opacity-70" />
-        <div className="absolute inset-0 bg-gradient-mesh pointer-events-none" />
-
-        {/* drifting nebulae */}
-        <div className="pointer-events-none absolute -top-24 -left-24 h-80 w-80 rounded-full bg-primary/25 blur-3xl animate-blob" />
-        <div className="pointer-events-none absolute top-1/3 -right-24 h-96 w-96 rounded-full bg-accent/15 blur-3xl animate-blob" style={{ animationDelay: "4s" }} />
-        <div className="pointer-events-none absolute bottom-0 left-1/3 h-72 w-72 rounded-full bg-primary-glow/10 blur-3xl animate-blob" style={{ animationDelay: "8s" }} />
 
         <div className="relative mx-auto max-w-7xl px-4 py-20 md:px-6 md:py-32 lg:py-40">
           <div className="grid items-center gap-12 lg:grid-cols-2">
@@ -265,63 +275,31 @@ export default function Index() {
             </motion.div>
           </div>
         </div>
-
-        <div className="divider-gold" />
       </section>
 
       {/* ================= MARQUEE ================= */}
       <Marquee />
 
-      {/* ================= FEATURES - the constellation inked by scroll ================= */}
-      <section className="relative overflow-hidden px-4 py-20 md:px-6 md:py-28">
-        {/* the golden web draws itself as you scroll into the section, then
-            drifts on a slow parallax - the reference video's scroll language */}
+      {/* ================= FEATURES - cards ride the scroll-driven wheel ================= */}
+      <section className="relative overflow-hidden py-8 md:py-12">
+        {/* the golden web inks itself as you scroll the section - with the
+            pinned wheel it keeps drawing across the whole ride */}
         <FeatureConstellation className="absolute inset-0" />
         <div className="absolute inset-0 starfield opacity-30 pointer-events-none" />
-        <div className="relative mx-auto max-w-7xl">
-          <motion.div
-            initial={{ opacity: 0, y: 30, clipPath: "inset(0 0 12% 0)" }}
-            whileInView={{ opacity: 1, y: 0, clipPath: "inset(0 0 0% 0)" }}
-            viewport={{ once: true, margin: "-80px" }}
-            transition={{ duration: 0.8, ease: [0.22, 1, 0.36, 1] }}
-            className="mx-auto mb-16 max-w-2xl text-center"
-          >
-            <h2 className="text-3xl font-bold md:text-5xl">
+
+        <CardWheel
+          cards={features}
+          heading={
+            <>
               Everything inventors need, <span className="gold-text">in one place</span>
-            </h2>
-            <p className="mt-4 text-lg text-muted-foreground">
-              From spark to prototype, Invenity gives you the tools and community to make it real.
-            </p>
-          </motion.div>
-          <div className="mx-auto grid max-w-4xl gap-6 md:grid-cols-2">
-            {features.map((f, i) => (
-              <motion.div
-                key={f.title}
-                initial={{ opacity: 0, y: 34, rotateX: 12 }}
-                whileInView={{ opacity: 1, y: 0, rotateX: 0 }}
-                viewport={{ once: true, margin: "-60px" }}
-                transition={{ duration: 0.7, delay: i * 0.14, ease: [0.22, 1, 0.36, 1] }}
-                style={{ transformPerspective: 900 }}
-                className="h-full"
-              >
-                <TiltCard className="h-full">
-                  <Card data-cursor={f.cursor} className="card-lift anim-frame group h-full cursor-default bg-card/70 p-6 backdrop-blur-sm">
-                    <div className="mb-4 inline-flex h-12 w-12 items-center justify-center rounded-xl border border-accent/30 bg-accent/10 text-accent transition-smooth group-hover:scale-110 group-hover:glow-gold">
-                      <f.icon className="h-6 w-6" />
-                    </div>
-                    <h3 className="mb-2 text-lg font-semibold">{f.title}</h3>
-                    <p className="text-sm leading-relaxed text-muted-foreground">{f.desc}</p>
-                  </Card>
-                </TiltCard>
-              </motion.div>
-            ))}
-          </div>
-        </div>
+            </>
+          }
+          sub="From spark to prototype, Invenity gives you the tools and community to make it real."
+        />
       </section>
 
       {/* ================= THE SIDEWAYS GALLERY ================= */}
       <section className="relative">
-        <div className="absolute inset-0 bg-gradient-mesh opacity-40 pointer-events-none" />
         <ScrollPin label="Keep scrolling &mdash; the gallery rides sideways">
           {gallery.map((g) => (
             <ScrollPinPanel key={g.num}>
