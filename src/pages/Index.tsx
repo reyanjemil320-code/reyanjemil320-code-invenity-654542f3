@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { ArrowRight, Sparkles, Lightbulb, Network, Brain, Zap, Users, Compass, ArrowUpRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -10,9 +10,11 @@ import { NeuronBulb } from "@/components/NeuronBulb";
 import Marquee from "@/components/Marquee";
 import Particles from "@/components/vfx/Particles";
 import GoldContours from "@/components/anim/GoldContours";
-import OrbitRing from "@/components/anim/OrbitRing";
 import FeatureConstellation from "@/components/anim/FeatureConstellation";
+import Preloader from "@/components/anim/Preloader";
+import TiltCard from "@/components/anim/TiltCard";
 import ScrollPin, { ScrollPinPanel } from "@/components/anim/ScrollPin";
+import HoverGrid from "@/components/anim/HoverGrid";
 import Leaderboard from "@/components/home/Leaderboard";
 import TrendingNow from "@/components/home/TrendingNow";
 import { fetchJson, type SiteStats } from "@/lib/api";
@@ -106,12 +108,17 @@ export default function Index() {
   const { resolvedTheme } = useTheme();
   const isDark = resolvedTheme === "dark";
   const [stats, setStats] = useState({ inventors: 0, ideas: 0, collabs: 0 });
+  // the hero entrance waits for the preloader curtain (session-skipped
+  // visits boot instantly, so nobody ever waits twice)
+  const [booted, setBooted] = useState(false);
+  // stable identity so the preloader boot sequence never re-arms
+  const handleBooted = useCallback(() => setBooted(true), []);
 
   useEffect(() => {
     const loadStats = async () => {
       try {
         const s = await fetchJson<SiteStats>("/api/stats");
-        setStats({ inventors: s.inventors, ideas: s.ideas, collabs: s.collabs });
+        setStats({ inventors: s.inventors ?? 0, ideas: s.ideas ?? 0, collabs: s.collabs ?? 0 });
       } catch {
         setStats({ inventors: 0, ideas: 0, collabs: 0 });
       }
@@ -121,6 +128,7 @@ export default function Index() {
 
   return (
     <div className="flex min-h-screen flex-col bg-background">
+      <Preloader onDone={handleBooted} />
       <Navbar />
 
       {/* ================= HERO ================= */}
@@ -147,20 +155,62 @@ export default function Index() {
 
         <div className="relative mx-auto max-w-7xl px-4 py-20 md:px-6 md:py-32 lg:py-40">
           <div className="grid items-center gap-12 lg:grid-cols-2">
-            <motion.div initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }}>
-              <div className="mb-6 inline-flex items-center gap-2 rounded-full border border-accent/40 bg-accent/10 px-4 py-1.5 text-xs font-semibold tracking-wide gold-text">
+            {/* entrance reveal - the headline rises after the preloader lifts */}
+            <motion.div
+              initial={{ opacity: 0, y: 34 }}
+              animate={booted ? { opacity: 1, y: 0 } : undefined}
+              transition={{ duration: 0.8, ease: [0.22, 1, 0.36, 1] }}
+            >
+              <motion.div
+                initial={{ opacity: 0, y: 14 }}
+                animate={booted ? { opacity: 1, y: 0 } : undefined}
+                transition={{ duration: 0.6, delay: 0.08, ease: [0.22, 1, 0.36, 1] }}
+                className="mb-6 inline-flex items-center gap-2 rounded-full border border-accent/40 bg-accent/10 px-4 py-1.5 text-xs font-semibold tracking-wide gold-text"
+              >
                 <Sparkles className="h-3.5 w-3.5" />
                 WHERE INVENTORS CONNECT
-              </div>
+              </motion.div>
               <h1 className="text-4xl font-bold leading-[1.05] md:text-6xl lg:text-7xl">
-                Invent. <span className="gradient-text animate-gradient">Connect.</span>
+                <motion.span
+                  className="inline-block"
+                  initial={{ opacity: 0, y: 40, clipPath: "inset(0 0 100% 0)" }}
+                  animate={booted ? { opacity: 1, y: 0, clipPath: "inset(0 0 0% 0)" } : undefined}
+                  transition={{ duration: 0.75, delay: 0.16, ease: [0.22, 1, 0.36, 1] }}
+                >
+                  Invent.
+                </motion.span>{" "}
+                <motion.span
+                  className="gradient-text animate-gradient inline-block"
+                  initial={{ opacity: 0, y: 40, clipPath: "inset(0 0 100% 0)" }}
+                  animate={booted ? { opacity: 1, y: 0, clipPath: "inset(0 0 0% 0)" } : undefined}
+                  transition={{ duration: 0.75, delay: 0.26, ease: [0.22, 1, 0.36, 1] }}
+                >
+                  Connect.
+                </motion.span>
                 <br />
-                <span className="gold-text">Inspire.</span>
+                <motion.span
+                  className="gold-text inline-block"
+                  initial={{ opacity: 0, y: 40, clipPath: "inset(0 0 100% 0)" }}
+                  animate={booted ? { opacity: 1, y: 0, clipPath: "inset(0 0 0% 0)" } : undefined}
+                  transition={{ duration: 0.75, delay: 0.36, ease: [0.22, 1, 0.36, 1] }}
+                >
+                  Inspire.
+                </motion.span>
               </h1>
-              <p className="mt-6 max-w-xl text-lg leading-relaxed text-muted-foreground md:text-xl">
+              <motion.p
+                initial={{ opacity: 0, y: 18 }}
+                animate={booted ? { opacity: 1, y: 0 } : undefined}
+                transition={{ duration: 0.7, delay: 0.44, ease: [0.22, 1, 0.36, 1] }}
+                className="mt-6 max-w-xl text-lg leading-relaxed text-muted-foreground md:text-xl"
+              >
                 Invenity is the home for breakthrough thinkers. Share your inventions, find collaborators, get AI-powered feedback, and bring world-changing ideas to life &mdash; together.
-              </p>
-              <div className="mt-10 flex flex-wrap gap-4">
+              </motion.p>
+              <motion.div
+                initial={{ opacity: 0, y: 18 }}
+                animate={booted ? { opacity: 1, y: 0 } : undefined}
+                transition={{ duration: 0.7, delay: 0.54, ease: [0.22, 1, 0.36, 1] }}
+                className="mt-10 flex flex-wrap gap-4"
+              >
                 <Button asChild size="lg" className="btn-shine gap-2 rounded-full bg-gradient-primary px-8 text-base font-bold glow-shadow hover:opacity-90">
                   {user ? (
                     <Link to="/post" data-cursor="Start creating">
@@ -182,8 +232,13 @@ export default function Index() {
                     <Lightbulb className="h-4 w-4" /> Explore Inventions
                   </Link>
                 </Button>
-              </div>
-              <div className="mt-10 grid grid-cols-3 gap-4 text-sm sm:flex sm:flex-wrap sm:gap-10">
+              </motion.div>
+              <motion.div
+                initial={{ opacity: 0, y: 16 }}
+                animate={booted ? { opacity: 1, y: 0 } : undefined}
+                transition={{ duration: 0.7, delay: 0.64, ease: [0.22, 1, 0.36, 1] }}
+                className="mt-10 grid grid-cols-3 gap-4 text-sm sm:flex sm:flex-wrap sm:gap-10"
+              >
                 {[
                   { n: stats.inventors.toLocaleString(), l: "Inventors" },
                   { n: stats.ideas.toLocaleString(), l: "Ideas posted" },
@@ -194,18 +249,18 @@ export default function Index() {
                     <div className="text-xs text-muted-foreground uppercase tracking-wider sm:text-sm">{s.l}</div>
                   </div>
                 ))}
-              </div>
+              </motion.div>
             </motion.div>
 
-            {/* The living emblem - bulb with its orbiting satellite system, neurons firing */}
+            {/* the living emblem - the golden bulb, neurons firing. The old
+                orbit system is gone: the bulb is the whole show now */}
             <motion.div
-              initial={{ opacity: 0, scale: 0.9 }}
-              animate={{ opacity: 1, scale: 1 }}
-              transition={{ duration: 0.9, delay: 0.2, ease: [0.22, 1, 0.36, 1] }}
+              initial={{ opacity: 0, scale: 0.88, y: 18 }}
+              animate={booted ? { opacity: 1, scale: 1, y: 0 } : undefined}
+              transition={{ duration: 1, delay: 0.3, ease: [0.22, 1, 0.36, 1] }}
               className="relative flex items-center justify-center"
             >
               <div className="absolute inset-0 scale-150 bg-glow-radial blur-3xl" aria-hidden="true" />
-              <OrbitRing />
               <NeuronBulb />
             </motion.div>
           </div>
@@ -217,23 +272,18 @@ export default function Index() {
       {/* ================= MARQUEE ================= */}
       <Marquee />
 
-      {/* ================= FEATURES ================= */}
+      {/* ================= FEATURES - the constellation inked by scroll ================= */}
       <section className="relative overflow-hidden px-4 py-20 md:px-6 md:py-28">
-        {/* the hero's golden web, alive behind the features - nodes, filaments
-            and travelling light, straight from the reference artwork */}
+        {/* the golden web draws itself as you scroll into the section, then
+            drifts on a slow parallax - the reference video's scroll language */}
         <FeatureConstellation className="absolute inset-0" />
         <div className="absolute inset-0 starfield opacity-30 pointer-events-none" />
-        {/* the emblem's orbit system rides behind the heading - dashed ring
-            and the five icon satellites, dimmed so the cards stay readable */}
-        <div className="pointer-events-none absolute inset-0 opacity-25" aria-hidden="true">
-          <OrbitRing />
-        </div>
         <div className="relative mx-auto max-w-7xl">
           <motion.div
-            initial={{ opacity: 0, y: 24 }}
-            whileInView={{ opacity: 1, y: 0 }}
+            initial={{ opacity: 0, y: 30, clipPath: "inset(0 0 12% 0)" }}
+            whileInView={{ opacity: 1, y: 0, clipPath: "inset(0 0 0% 0)" }}
             viewport={{ once: true, margin: "-80px" }}
-            transition={{ duration: 0.7 }}
+            transition={{ duration: 0.8, ease: [0.22, 1, 0.36, 1] }}
             className="mx-auto mb-16 max-w-2xl text-center"
           >
             <h2 className="text-3xl font-bold md:text-5xl">
@@ -247,20 +297,22 @@ export default function Index() {
             {features.map((f, i) => (
               <motion.div
                 key={f.title}
-                initial={{ opacity: 0, y: 24 }}
-                whileInView={{ opacity: 1, y: 0 }}
+                initial={{ opacity: 0, y: 34, rotateX: 12 }}
+                whileInView={{ opacity: 1, y: 0, rotateX: 0 }}
                 viewport={{ once: true, margin: "-60px" }}
-                transition={{ duration: 0.55, delay: i * 0.1 }}
-                className="animate-antigravity h-full"
-                style={{ animationDelay: `${i * 1.2}s` }}
+                transition={{ duration: 0.7, delay: i * 0.14, ease: [0.22, 1, 0.36, 1] }}
+                style={{ transformPerspective: 900 }}
+                className="h-full"
               >
-                <Card data-cursor={f.cursor} className="card-lift anim-frame group h-full cursor-default bg-card/70 p-6 backdrop-blur-sm">
-                  <div className="mb-4 inline-flex h-12 w-12 items-center justify-center rounded-xl border border-accent/30 bg-accent/10 text-accent transition-smooth group-hover:scale-110 group-hover:glow-gold">
-                    <f.icon className="h-6 w-6" />
-                  </div>
-                  <h3 className="mb-2 text-lg font-semibold">{f.title}</h3>
-                  <p className="text-sm leading-relaxed text-muted-foreground">{f.desc}</p>
-                </Card>
+                <TiltCard className="h-full">
+                  <Card data-cursor={f.cursor} className="card-lift anim-frame group h-full cursor-default bg-card/70 p-6 backdrop-blur-sm">
+                    <div className="mb-4 inline-flex h-12 w-12 items-center justify-center rounded-xl border border-accent/30 bg-accent/10 text-accent transition-smooth group-hover:scale-110 group-hover:glow-gold">
+                      <f.icon className="h-6 w-6" />
+                    </div>
+                    <h3 className="mb-2 text-lg font-semibold">{f.title}</h3>
+                    <p className="text-sm leading-relaxed text-muted-foreground">{f.desc}</p>
+                  </Card>
+                </TiltCard>
               </motion.div>
             ))}
           </div>
@@ -295,6 +347,9 @@ export default function Index() {
 
       {/* ================= FROM IDEA TO IMPACT IN 3 STEPS ================= */}
       <section className="relative px-4 pb-28 pt-8 md:px-6 md:pt-12">
+        {/* the hover-effect grid from the reference video: a quiet field of
+            tiles that ignites under the pointer - animation #7 */}
+        <HoverGrid className="absolute inset-0" />
         {/* the gold progress line that opens the section, as in the vid */}
         <div className="mx-auto mb-14 h-0.5 w-full max-w-7xl rounded-full bg-gradient-to-r from-transparent via-accent/80 to-transparent md:mb-20" />
 
