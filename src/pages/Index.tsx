@@ -11,7 +11,7 @@ import Particles from "@/components/vfx/Particles";
 import GoldContours from "@/components/anim/GoldContours";
 import FeatureConstellation from "@/components/anim/FeatureConstellation";
 import Preloader from "@/components/anim/Preloader";
-import CardWheel, { type WheelCard } from "@/components/anim/CardWheel";
+import FeatureDeck, { type DeckItem } from "@/components/anim/FeatureDeck";
 import ScrollPin, { ScrollPinPanel } from "@/components/anim/ScrollPin";
 import HoverGrid from "@/components/anim/HoverGrid";
 import Leaderboard from "@/components/home/Leaderboard";
@@ -20,35 +20,48 @@ import { fetchJson, type SiteStats } from "@/lib/api";
 import { useAuth } from "@/hooks/useAuth";
 import { useTheme } from "@/components/theme-provider";
 
-// THE CARD WHEEL DECK - four cards that ride the scroll-driven wheel.
-// Showcase and Connect came first; two more complete the revolution.
-// AI Brainstorm and Spark Arena live in the sideways gallery below (they
-// were duplicated here before, which made the page feel like the same
-// data twice).
-const features: WheelCard[] = [
+// THE FEATURE DECK - the interaction from the owner's reference video:
+// four full-width rows; the hovered row lights up while the rest dim,
+// and a pinned preview panel swaps to the row's own miniature. Each row
+// links to the space it describes. AI Brainstorm and Spark Arena live in
+// the sideways gallery below (they were duplicated here before, which
+// made the page feel like the same data twice).
+const features: DeckItem[] = [
   {
     icon: Lightbulb,
     title: "Showcase Your Ideas",
     desc: "Post inventions with images and full technical details. Get discovered by collaborators and investors.",
     cursor: "Show it off",
+    to: "/post",
+    tag: "Showcase",
+    preview: "showcase",
   },
   {
     icon: Network,
     title: "Connect with Inventors",
     desc: "Join The Network \u2014 a feed, profiles, and direct messages built for the inventor community.",
     cursor: "Meet the inventors",
+    to: "/network",
+    tag: "The Network",
+    preview: "connect",
   },
   {
     icon: MessagesSquare,
     title: "Feedback That Sharpens",
     desc: "Votes, comments and AI review loops turn a rough sketch into a pitch that lands.",
     cursor: "Get sharper",
+    to: "/ai-brainstorm",
+    tag: "Feedback",
+    preview: "feedback",
   },
   {
     icon: Wrench,
     title: "From Sketch to Prototype",
     desc: "Track versions, attach files and walk the build from napkin sketch to working demo.",
     cursor: "Build it real",
+    to: "/browse",
+    tag: "Prototype",
+    preview: "prototype",
   },
 ];
 
@@ -280,15 +293,17 @@ export default function Index() {
       {/* ================= MARQUEE ================= */}
       <Marquee />
 
-      {/* ================= FEATURES - cards ride the scroll-driven wheel ================= */}
+      {/* ================= FEATURES - the reference-video deck =================
+          Four rows in the language of the clip the owner sent: hover one
+          row, the rest dim, the pinned preview swaps. The deck rides a
+          spring, so the content slides instead of stepping. */}
       <section className="relative overflow-hidden py-8 md:py-12">
-        {/* the golden web inks itself as you scroll the section - with the
-            pinned wheel it keeps drawing across the whole ride */}
+        {/* the golden web inks itself as you scroll the section */}
         <FeatureConstellation className="absolute inset-0" />
         <div className="absolute inset-0 starfield opacity-30 pointer-events-none" />
 
-        <CardWheel
-          cards={features}
+        <FeatureDeck
+          items={features}
           heading={
             <>
               Everything inventors need, <span className="gold-text">in one place</span>
