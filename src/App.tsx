@@ -5,6 +5,7 @@ import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ThemeProvider } from "@/components/theme-provider";
 import { AuthProvider } from "@/hooks/useAuth";
+import CursorFollower from "@/components/anim/CursorFollower";
 
 import Index from "./pages/Index";
 import Auth from "./pages/Auth";
@@ -21,6 +22,7 @@ import Explore from "./pages/network/Explore";
 import Profile from "./pages/Profile";
 import SparkArena from "./pages/SparkArena";
 import AdminDashboard from "./pages/AdminDashboard";
+import InventorProfile from "./pages/InventorProfile";
 
 import NotFound from "./pages/NotFound";
 
@@ -33,6 +35,7 @@ const App = () => (
         <TooltipProvider>
           <Toaster />
           <Sonner />
+          <CursorFollower />
           <BrowserRouter>
             <Routes>
               <Route path="/" element={<Index />} />
@@ -40,6 +43,7 @@ const App = () => (
               <Route path="/reset-password" element={<ResetPassword />} />
               <Route path="/browse" element={<Browse />} />
               <Route path="/inventions/:id" element={<InventionDetail />} />
+              <Route path="/inventor/:userId" element={<InventorProfile />} />
               <Route path="/post" element={<PostInvention />} />
               <Route path="/ai-brainstorm" element={<AIBrainstorm />} />
 
