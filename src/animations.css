@@ -1,0 +1,241 @@
+/* ============================================================
+   INVENITY animation utilities - additive layer on index.css.
+   Reference language: composites.archi (brutalist-editorial,
+   single accent, scroll-driven) recolored to Obsidian & Gold.
+   ============================================================ */
+
+/* ---- Scroll reveal (used by components/anim/Reveal.tsx) ---- */
+.anim-reveal {
+  opacity: 0;
+  transform: translateY(26px);
+  transition:
+    opacity 0.7s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.7s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: opacity, transform;
+}
+.anim-reveal.is-revealed {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+/* ---- Editorial hover zoom (photo/card media) ---- */
+.anim-zoom {
+  overflow: hidden;
+}
+.anim-zoom > img,
+.anim-zoom > .anim-zoom-target {
+  transition: transform 0.9s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+.anim-zoom:hover > img,
+.anim-zoom:hover > .anim-zoom-target {
+  transform: scale(1.06);
+}
+
+/* ---- Diagonal arrow chip (the NE box from the reference site) ---- */
+.anim-arrow {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border: 1px solid hsl(var(--accent) / 0.45);
+  border-radius: 0.75rem;
+  color: hsl(var(--accent));
+  overflow: hidden;
+  transition: background-color 0.35s ease, border-color 0.35s ease;
+}
+.anim-arrow::after {
+  content: "\2197";
+  font-size: 1.05rem;
+  line-height: 1;
+  transform: translate(-3px, 3px);
+  opacity: 0.85;
+  transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.anim-arrow:hover {
+  background-color: hsl(var(--accent) / 0.12);
+  border-color: hsl(var(--accent) / 0.9);
+}
+.anim-arrow:hover::after {
+  transform: translate(0, 0);
+}
+
+/* ---- Gold frame sweep on cards (border lights up clockwise) ---- */
+.anim-frame {
+  position: relative;
+}
+.anim-frame::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  background: conic-gradient(
+    from var(--frame-angle, 0deg),
+    transparent 0deg,
+    hsl(var(--accent) / 0.85) 40deg,
+    transparent 80deg,
+    transparent 360deg
+  );
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  opacity: 0;
+  transition: opacity 0.4s ease;
+  pointer-events: none;
+}
+.anim-frame:hover::before {
+  opacity: 1;
+  animation: anim-frame-spin 2.6s linear infinite;
+}
+@property anim-frame-angle {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+@keyframes anim-frame-spin {
+  to {
+    --frame-angle: 360deg;
+  }
+}
+
+/* ---- Big number / stat underline draw ---- */
+.anim-underline {
+  background-image: linear-gradient(hsl(var(--accent)), hsl(var(--accent)));
+  background-repeat: no-repeat;
+  background-position: 0 100%;
+  background-size: 0% 2px;
+  transition: background-size 0.6s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.anim-underline:hover {
+  background-size: 100% 2px;
+}
+
+/* ---- Twin marquee tickers (components/Marquee.tsx) ---- */
+.marquee-track {
+  animation: marquee-slide 30s linear infinite;
+  will-change: transform;
+}
+.marquee-track.marquee-reverse {
+  animation-direction: reverse;
+}
+@keyframes marquee-slide {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+/* ---- 3D MOTION marquee (animation #2 from the reference video) ----
+   The word-wall leans back into a shared perspective plane; each row
+   drifts on its own depth so the wall reads as receding, like the
+   Slosh Seltzers shot. The tilt lives on the ROW wrapper so it never
+   fights the translateX keyframes running on the track inside.
+   Pure CSS - zero JS, zero RAM cost. */
+.marquee-3d {
+  perspective: 900px;
+  perspective-origin: 50% 40%;
+}
+.marquee-3d .marquee-row {
+  transform-style: preserve-3d;
+}
+.marquee-3d .marquee-row:first-child {
+  transform: rotateX(14deg) scale(1.02);
+}
+.marquee-3d .marquee-row:last-child {
+  transform: rotateX(14deg) scale(1.02) translateZ(-30px);
+}
+
+/* ---- Constellation satellites (FeatureConstellation icon chips) ----
+   Little icon cards drifting around the golden web, like the reference
+   frame. Pure CSS loop - no JS, no rAF, no RAM cost. */
+.sat-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 3.25rem;
+  width: 3.25rem;
+  border-radius: 1rem;
+  border: 1px solid hsl(var(--accent) / 0.45);
+  background: hsl(var(--card) / 0.85);
+  color: hsl(var(--accent));
+  box-shadow: 0 10px 34px -12px hsl(42 96% 58% / 0.45), inset 0 1px 0 hsl(var(--accent) / 0.18);
+  backdrop-filter: blur(6px);
+  animation: sat-float 8s ease-in-out infinite;
+  will-change: transform;
+}
+.sat-field[data-dark="0"] .sat-chip {
+  box-shadow: 0 10px 30px -14px hsl(228 40% 20% / 0.35), inset 0 1px 0 hsl(var(--accent) / 0.2);
+}
+@keyframes sat-float {
+  0%, 100% { transform: translateY(0) rotate(-1.5deg); }
+  50% { transform: translateY(-14px) rotate(2deg); }
+}
+
+/* ---- 3D tilt card + cursor spotlight (components/anim/TiltCard.tsx) --
+   Animation #2 from the reference video: the card leans toward the
+   pointer. The spotlight is animation #7: a soft gold glow follows the
+   cursor across the surface via --mx/--my (set in JS on mousemove). */
+.tilt-card {
+  transform-style: preserve-3d;
+  will-change: transform;
+  position: relative;
+}
+.tilt-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: radial-gradient(
+    260px circle at var(--mx, 50%) var(--my, 50%),
+    hsl(var(--accent) / 0.14),
+    transparent 65%
+  );
+  opacity: 0;
+  transition: opacity 0.45s ease;
+  pointer-events: none;
+}
+.tilt-card:hover::after {
+  opacity: 1;
+}
+
+/* ---- Preloader boot state (components/anim/Preloader.tsx) ----
+   While the curtain is up the page behind stays put, so the reveal is a
+   clean wipe instead of a scroll jump. */
+html.iv-booting,
+html.iv-booting body {
+  overflow: hidden !important;
+}
+
+/* ---- Reduced motion: settle everything ----
+   Decorative loops pause, BUT the marquee keeps a slow crawl (one full
+   crossing every 2 minutes) so the page never reads as broken for
+   visitors who have reduce-motion enabled at OS level. */
+@media (prefers-reduced-motion: reduce) {
+  .anim-reveal {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
+  .anim-zoom:hover > img,
+  .anim-zoom:hover > .anim-zoom-target {
+    transform: none;
+  }
+  .anim-frame:hover::before {
+    animation: none;
+  }
+  .marquee-track {
+    animation-duration: 120s;
+  }
+  .sat-chip {
+    animation: none;
+  }
+  .tilt-card {
+    transform: none !important;
+  }
+}
