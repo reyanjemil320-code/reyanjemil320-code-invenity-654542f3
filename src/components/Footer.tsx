@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { Logo } from "./Logo";
+import { LogoConstellation } from "./LogoConstellation";
 import { Github, Twitter, Mail } from "lucide-react";
 
 export function Footer() {
@@ -9,7 +9,7 @@ export function Footer() {
       <div className="mx-auto max-w-7xl px-4 py-12 md:px-6">
         <div className="grid gap-10 md:grid-cols-4">
           <div>
-            <Logo />
+            <LogoConstellation />
             <p className="mt-4 max-w-xs text-sm text-muted-foreground">
               The home for inventors. Share ideas, find collaborators, and bring breakthroughs to life.
             </p>

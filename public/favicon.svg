@@ -1,53 +1,152 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 500" width="100%" height="100%">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 380 512">
+  <!-- INVENITY golden constellation lightbulb favicon - vector mesh
+       traced pixel-exact from the owner's reference artwork (bulb-graph v3). -->
   <defs>
-    <filter id="glow" x="-20%" y="-20%" width="140%" height="140%">
-      <feGaussianBlur stdDeviation="6" result="blur" />
-      <feMerge>
-        <feMergeNode in="blur" />
-        <feMergeNode in="SourceGraphic" />
-      </feMerge>
-    </filter>
+    <filter id="g" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="9"/></filter>
+    <radialGradient id="a" cx="50%" cy="40%" r="58%">
+      <stop offset="0%" stop-color="#F5C242" stop-opacity="0.32"/>
+      <stop offset="55%" stop-color="#F5C242" stop-opacity="0.11"/>
+      <stop offset="100%" stop-color="#F5C242" stop-opacity="0"/>
+    </radialGradient>
   </defs>
-
-  <circle cx="250" cy="250" r="230" fill="#060c16" />
-  
-  <circle cx="250" cy="250" r="200" stroke="#00e5ff" stroke-width="4" fill="none" filter="url(#glow)" opacity="0.9" />
-  
-  <g stroke="#00e5ff" stroke-width="3" fill="none" stroke-linejoin="round" filter="url(#glow)">
-    <path d="M250,95 L200,120 L160,165 L150,225 L175,285 L215,325 L250,345 L285,325 L325,285 L350,225 L340,165 L300,120 Z" />
-    
-    <path d="M250,95 L250,345 M200,120 L300,120 M160,165 L340,165 M150,225 L350,225 M175,285 L325,285 M215,325 L285,325" />
-    
-    <path d="M200,120 L250,165 L300,120 M160,165 L250,225 L340,165 M150,225 L250,285 L350,225 M175,285 L250,325 L325,285" />
-    <path d="M250,95 L200,165 L250,225 L300,165 Z" />
-    <path d="M200,120 L150,225 L215,325 M300,120 L350,225 L285,325" />
-    
-    <path d="M215,365 L285,365 M225,385 L275,385 M235,405 L265,405 M245,425 L255,425" />
-    <path d="M215,365 L225,385 M285,365 L275,385 M225,385 L235,405 M275,385 L265,405 M235,405 L245,425 M265,405 L255,425" />
+  <rect width="380" height="512" fill="url(#a)"/>
+  <g stroke="#F5C242" stroke-width="6" stroke-linecap="round" opacity="0.92" fill="none">
+<line x1="94" y1="42" x2="191" y2="13"/>
+<line x1="94" y1="42" x2="152" y2="84"/>
+<line x1="94" y1="42" x2="34" y2="112"/>
+<line x1="287" y1="42" x2="191" y2="13"/>
+<line x1="287" y1="42" x2="344" y2="112"/>
+<line x1="287" y1="42" x2="239" y2="85"/>
+<line x1="191" y1="13" x2="152" y2="84"/>
+<line x1="191" y1="13" x2="239" y2="85"/>
+<line x1="260" y1="225" x2="346" y2="202"/>
+<line x1="260" y1="225" x2="195" y2="236"/>
+<line x1="260" y1="225" x2="232" y2="301"/>
+<line x1="260" y1="225" x2="288" y2="285"/>
+<line x1="260" y1="225" x2="214" y2="172"/>
+<line x1="152" y1="84" x2="194" y2="150"/>
+<line x1="152" y1="84" x2="239" y2="85"/>
+<line x1="194" y1="150" x2="117" y2="180"/>
+<line x1="194" y1="150" x2="239" y2="85"/>
+<line x1="194" y1="150" x2="214" y2="172"/>
+<line x1="35" y1="204" x2="117" y2="180"/>
+<line x1="35" y1="204" x2="86" y2="153"/>
+<line x1="35" y1="204" x2="34" y2="112"/>
+<line x1="35" y1="204" x2="96" y2="297"/>
+<line x1="35" y1="204" x2="98" y2="239"/>
+<line x1="117" y1="180" x2="86" y2="153"/>
+<line x1="117" y1="180" x2="126" y2="255"/>
+<line x1="117" y1="180" x2="98" y2="239"/>
+<line x1="86" y1="153" x2="34" y2="112"/>
+<line x1="86" y1="153" x2="98" y2="239"/>
+<line x1="346" y1="202" x2="293" y2="146"/>
+<line x1="346" y1="202" x2="344" y2="112"/>
+<line x1="346" y1="202" x2="288" y2="285"/>
+<line x1="293" y1="146" x2="344" y2="112"/>
+<line x1="293" y1="146" x2="239" y2="85"/>
+<line x1="293" y1="146" x2="214" y2="172"/>
+<line x1="96" y1="297" x2="159" y2="314"/>
+<line x1="96" y1="297" x2="126" y2="255"/>
+<line x1="96" y1="297" x2="98" y2="239"/>
+<line x1="159" y1="314" x2="126" y2="255"/>
+<line x1="159" y1="314" x2="232" y2="301"/>
+<line x1="159" y1="314" x2="197" y2="307"/>
+<line x1="195" y1="236" x2="126" y2="255"/>
+<line x1="195" y1="236" x2="232" y2="301"/>
+<line x1="195" y1="236" x2="197" y2="307"/>
+<line x1="195" y1="236" x2="214" y2="172"/>
+<line x1="126" y1="255" x2="197" y2="307"/>
+<line x1="126" y1="255" x2="98" y2="239"/>
+<line x1="232" y1="301" x2="288" y2="285"/>
+<line x1="232" y1="301" x2="197" y2="307"/>
+<line x1="288" y1="285" x2="197" y2="307"/>
+<line x1="253" y1="365" x2="192" y2="370"/>
+<line x1="253" y1="365" x2="246" y2="405"/>
+<line x1="124" y1="364" x2="192" y2="370"/>
+<line x1="124" y1="364" x2="132" y2="404"/>
+<line x1="192" y1="370" x2="246" y2="405"/>
+<line x1="148" y1="463" x2="137" y2="434"/>
+<line x1="148" y1="463" x2="233" y2="463"/>
+<line x1="148" y1="463" x2="191" y2="499"/>
+<line x1="132" y1="404" x2="137" y2="434"/>
+<line x1="132" y1="404" x2="243" y2="434"/>
+<line x1="132" y1="404" x2="246" y2="405"/>
+<line x1="137" y1="434" x2="243" y2="434"/>
+<line x1="137" y1="434" x2="233" y2="463"/>
+<line x1="243" y1="434" x2="246" y2="405"/>
+<line x1="243" y1="434" x2="233" y2="463"/>
+<line x1="159" y1="314" x2="124" y2="364"/>
+<line x1="197" y1="307" x2="192" y2="370"/>
+<line x1="232" y1="301" x2="253" y2="365"/>
   </g>
-  
-  <g fill="#ffffff" stroke="#00e5ff" stroke-width="2.5" filter="url(#glow)">
-    <circle cx="250" cy="95" r="6" />
-    <circle cx="200" cy="120" r="6" />
-    <circle cx="300" cy="120" r="6" />
-    <circle cx="160" cy="165" r="6" />
-    <circle cx="340" cy="165" r="6" />
-    <circle cx="150" cy="225" r="6" />
-    <circle cx="350" cy="225" r="6" />
-    <circle cx="175" cy="285" r="6" />
-    <circle cx="325" cy="285" r="6" />
-    <circle cx="215" cy="325" r="6" />
-    <circle cx="285" cy="325" r="6" />
-    <circle cx="250" cy="345" r="6" />
-    
-    <circle cx="250" cy="120" r="5" />
-    <circle cx="200" cy="165" r="5" />
-    <circle cx="250" cy="165" r="5" />
-    <circle cx="300" cy="165" r="5" />
-    <circle cx="250" cy="225" r="5" />
-    <circle cx="200" cy="285" r="5" />
-    <circle cx="250" cy="285" r="5" />
-    <circle cx="300" cy="285" r="5" />
-    <circle cx="250" cy="325" r="5" />
+  <g fill="#F5C242" filter="url(#g)" opacity="0.9">
+<circle cx="94" cy="42" r="12"/>
+<circle cx="287" cy="42" r="12"/>
+<circle cx="191" cy="13" r="12"/>
+<circle cx="260" cy="225" r="12"/>
+<circle cx="152" cy="84" r="12"/>
+<circle cx="194" cy="150" r="12"/>
+<circle cx="35" cy="204" r="12"/>
+<circle cx="117" cy="180" r="12"/>
+<circle cx="86" cy="153" r="12"/>
+<circle cx="346" cy="202" r="12"/>
+<circle cx="34" cy="112" r="12"/>
+<circle cx="293" cy="146" r="12"/>
+<circle cx="344" cy="112" r="12"/>
+<circle cx="239" cy="85" r="12"/>
+<circle cx="96" cy="297" r="12"/>
+<circle cx="159" cy="314" r="12"/>
+<circle cx="195" cy="236" r="12"/>
+<circle cx="126" cy="255" r="12"/>
+<circle cx="232" cy="301" r="12"/>
+<circle cx="288" cy="285" r="12"/>
+<circle cx="197" cy="307" r="12"/>
+<circle cx="214" cy="172" r="12"/>
+<circle cx="98" cy="239" r="12"/>
+<circle cx="253" cy="365" r="12"/>
+<circle cx="124" cy="364" r="12"/>
+<circle cx="192" cy="370" r="12"/>
+<circle cx="148" cy="463" r="12"/>
+<circle cx="132" cy="404" r="12"/>
+<circle cx="137" cy="434" r="12"/>
+<circle cx="243" cy="434" r="12"/>
+<circle cx="246" cy="405" r="12"/>
+<circle cx="233" cy="463" r="12"/>
+<circle cx="191" cy="499" r="12"/>
+  </g>
+  <g fill="#FFE9B0">
+<circle cx="94" cy="42" r="6"/>
+<circle cx="287" cy="42" r="6"/>
+<circle cx="191" cy="13" r="6"/>
+<circle cx="260" cy="225" r="6"/>
+<circle cx="152" cy="84" r="6"/>
+<circle cx="194" cy="150" r="6"/>
+<circle cx="35" cy="204" r="6"/>
+<circle cx="117" cy="180" r="6"/>
+<circle cx="86" cy="153" r="6"/>
+<circle cx="346" cy="202" r="6"/>
+<circle cx="34" cy="112" r="6"/>
+<circle cx="293" cy="146" r="6"/>
+<circle cx="344" cy="112" r="6"/>
+<circle cx="239" cy="85" r="6"/>
+<circle cx="96" cy="297" r="6"/>
+<circle cx="159" cy="314" r="6"/>
+<circle cx="195" cy="236" r="6"/>
+<circle cx="126" cy="255" r="6"/>
+<circle cx="232" cy="301" r="6"/>
+<circle cx="288" cy="285" r="6"/>
+<circle cx="197" cy="307" r="6"/>
+<circle cx="214" cy="172" r="6"/>
+<circle cx="98" cy="239" r="6"/>
+<circle cx="253" cy="365" r="6"/>
+<circle cx="124" cy="364" r="6"/>
+<circle cx="192" cy="370" r="6"/>
+<circle cx="148" cy="463" r="6"/>
+<circle cx="132" cy="404" r="6"/>
+<circle cx="137" cy="434" r="6"/>
+<circle cx="243" cy="434" r="6"/>
+<circle cx="246" cy="405" r="6"/>
+<circle cx="233" cy="463" r="6"/>
+<circle cx="191" cy="499" r="6"/>
   </g>
 </svg>

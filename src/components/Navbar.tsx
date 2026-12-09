@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Menu, X, LogOut, User, Shield, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Logo } from "./Logo";
+import { LogoConstellation } from "./LogoConstellation";
 import { ThemeToggle } from "./ThemeToggle";
 import { useAuth } from "@/hooks/useAuth";
 import {
@@ -59,7 +59,7 @@ export function Navbar() {
       {/* faint gold hairline on top */}
       <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-accent/40 to-transparent" />
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 md:px-6">
-        <Logo />
+        <LogoConstellation />
 
         <nav className="hidden items-center gap-1 md:flex">
           {!inNetwork && navLinks.map((link) => (

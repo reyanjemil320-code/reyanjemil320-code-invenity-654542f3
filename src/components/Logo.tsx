@@ -1,23 +1,34 @@
-import { forwardRef } from "react";
+import { forwardRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { BULB_ART as bulbUrl } from "@/assets/bulb-art";
+import { BULB_NODES, BULB_EDGES } from "@/assets/bulb-graph";
 
 interface LogoProps {
   showText?: boolean;
-  size?: "sm" | "md" | "lg";
+  size?: "sm" | "md" | "lg" | "xl";
 }
 
 /**
- * INVENITY emblem — an electric lightbulb rising inside a gold orbital ring.
- * Pure SVG: weighs ~1KB instead of the old 2.17MB PNG and inherits the theme.
+ * INVENITY emblem - the golden neural-network lightbulb, rendered as a
+ * crisp inline SVG traced from the actual bulb-graph data (the same node
+ * mesh that powers the animated hero emblem), so the mark is identical
+ * everywhere: navbar, footer, home hero, auth and reset pages.
  */
+const W = 48;
+const H = 64;
+
 export const Logo = forwardRef<HTMLButtonElement, LogoProps>(
   ({ showText = true, size = "md" }, ref) => {
     const navigate = useNavigate();
+    // the official artwork is the mark whenever it is available;
+    // a fresh clone without the PNG falls back to the same mesh as SVG
+    const [artOk, setArtOk] = useState(!!bulbUrl);
 
     const sizeMap = {
-      sm: { svg: "h-7 w-7", text: "text-base" },
-      md: { svg: "h-9 w-9", text: "text-xl" },
-      lg: { svg: "h-14 w-14", text: "text-2xl" },
+      sm: { img: "h-7 w-auto", text: "text-base" },
+      md: { img: "h-9 w-auto", text: "text-xl" },
+      lg: { img: "h-16 w-auto", text: "text-2xl" },
+      xl: { img: "h-full max-h-24 w-auto", text: "text-4xl" },
     };
 
     return (
@@ -25,56 +36,61 @@ export const Logo = forwardRef<HTMLButtonElement, LogoProps>(
         ref={ref}
         type="button"
         aria-label="Invenity home"
-        className="group flex items-center gap-2.5"
+        className="iv-logo group flex items-center gap-2.5"
         onClick={() => navigate("/")}
       >
-        <svg
-          viewBox="0 0 48 48"
-          fill="none"
-          className={`${sizeMap[size].svg} transition-transform duration-500 group-hover:rotate-12 group-hover:scale-105`}
-          aria-hidden="true"
-        >
-          <defs>
-            <linearGradient id="ivg-blue" x1="6" y1="4" x2="42" y2="44" gradientUnits="userSpaceOnUse">
-              <stop stopColor="hsl(217 96% 62%)" />
-              <stop offset="1" stopColor="hsl(232 96% 70%)" />
-            </linearGradient>
-            <linearGradient id="ivg-gold" x1="12" y1="10" x2="40" y2="40" gradientUnits="userSpaceOnUse">
-              <stop stopColor="hsl(40 96% 52%)" />
-              <stop offset="1" stopColor="hsl(50 100% 70%)" />
-            </linearGradient>
-            <linearGradient id="ivg-word" x1="0" y1="0" x2="1" y2="0">
-              <stop stopColor="hsl(var(--foreground))" />
-              <stop offset="1" stopColor="hsl(var(--accent))" />
-            </linearGradient>
-          </defs>
+        <style>{`
+          .iv-logo .iv-bulb {
+            animation: iv-breathe 5s ease-in-out infinite;
+          }
+          .iv-logo:hover .iv-bulb {
+            animation-duration: 2.4s;
+          }
+          @keyframes iv-breathe {
+            0%, 100% { filter: drop-shadow(0 0 6px rgba(245, 197, 66, 0.35)); transform: scale(1); }
+            50% { filter: drop-shadow(0 0 14px rgba(245, 197, 66, 0.6)); transform: scale(1.03); }
+          }
+          @media (prefers-reduced-motion: reduce) {
+            .iv-logo .iv-bulb { animation: none; }
+          }
+        `}</style>
 
-          {/* orbital ring */}
-          <ellipse
-            cx="24"
-            cy="24"
-            rx="20"
-            ry="9"
-            stroke="url(#ivg-gold)"
-            strokeWidth="1.6"
-            opacity="0.8"
-            transform="rotate(-18 24 24)"
+        {bulbUrl && artOk ? (
+          <img
+            src={bulbUrl}
+            alt="Invenity golden neural-network lightbulb"
+            draggable={false}
+            onError={() => setArtOk(false)}
+            className={`iv-bulb ${sizeMap[size].img} ${size === "xl" ? "max-h-full" : ""} w-auto select-none transition-transform duration-500 ${size === "xl" ? "" : "group-hover:scale-105"}`}
           />
-          {/* bulb body */}
-          <circle cx="24" cy="20" r="10.5" fill="url(#ivg-blue)" opacity="0.16" />
-          <circle cx="24" cy="20" r="10.5" stroke="url(#ivg-blue)" strokeWidth="2" />
-          {/* filament spark */}
-          <path
-            d="M24 13.5l2.2 4.8 5.2.5-3.9 3.5 1.1 5.1-4.6-2.6-4.6 2.6 1.1-5.1-3.9-3.5 5.2-.5z"
-            fill="url(#ivg-gold)"
-          />
-          {/* bulb base */}
-          <path d="M20.5 30.5h7M21.5 33.5h5M22.5 36.5h3" stroke="url(#ivg-gold)" strokeWidth="2" strokeLinecap="round" />
-        </svg>
+        ) : (
+          <svg
+            viewBox={`0 0 ${W} ${H}`}
+            role="img"
+            aria-hidden="true"
+            draggable={false}
+            className={`iv-bulb ${sizeMap[size].img} select-none text-accent transition-transform duration-500 ${size === "xl" ? "" : "group-hover:scale-105"}`}
+          >
+            {/* filament web - the neural network traced from the artwork */}
+            <g stroke="currentColor" strokeWidth={0.9} strokeLinecap="round" opacity={0.8}>
+              {BULB_EDGES.map(([a, b], i) => {
+                const [ax, ay] = BULB_NODES[a];
+                const [bx, by] = BULB_NODES[b];
+                return <line key={i} x1={ax * W} y1={ay * H} x2={bx * W} y2={by * H} />;
+              })}
+            </g>
+            {/* synapse dots */}
+            <g fill="currentColor">
+              {BULB_NODES.map(([nx, ny], i) => (
+                <circle key={i} cx={nx * W} cy={ny * H} r={0.85} />
+              ))}
+            </g>
+          </svg>
+        )}
 
         {showText && (
           <span className={`${sizeMap[size].text} font-bold tracking-tight`}>
-            <span className="text-[hsl(var(--foreground))]">INVE</span>
+            <span className="text-foreground">INVE</span>
             <span className="gold-text">NITY</span>
           </span>
         )}

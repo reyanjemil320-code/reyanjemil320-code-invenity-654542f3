@@ -5,8 +5,9 @@ import GradientWaves from "./GradientWaves";
 import Ballpit from "./Ballpit";
 import Particles from "./Particles";
 import Hyperspeed from "./Hyperspeed";
+import GoldVortex from "./GoldVortex";
 
-export type VFXScene = "lightfall" | "waves" | "ballpit" | "particles" | "hyperspeed" | "none";
+export type VFXScene = "lightfall" | "waves" | "ballpit" | "particles" | "hyperspeed" | "vortex" | "none";
 
 interface VFXContextValue {
   /** Temporarily force a scene (e.g. Hyperspeed while the AI generates). Pass null to restore. */
@@ -25,7 +26,7 @@ export const useVFX = () => useContext(VFXContext);
 
 /** Route -> background mapping. */
 function sceneForPath(path: string): VFXScene {
-  if (path === "/") return "lightfall";
+  if (path === "/") return "vortex";
   if (path.startsWith("/auth") || path.startsWith("/reset-password")) return "particles";
   if (path.startsWith("/browse") || path.startsWith("/inventions")) return "waves";
   if (path.startsWith("/network")) return "waves";
@@ -36,12 +37,22 @@ function sceneForPath(path: string): VFXScene {
   return "particles";
 }
 
+// Obsidian & Gold palette - every scene shares the same golden signature.
+const GOLD = {
+  deep: "#D68F07",
+  gold: "#F5C242",
+  pale: "#FFE29A",
+  cream: "#FFF7DB",
+};
+
 function SceneRenderer({ scene }: { scene: VFXScene }) {
   switch (scene) {
+    case "vortex":
+      return <GoldVortex rings={7} dust={90} />;
     case "lightfall":
       return (
         <Lightfall
-          colors={["#A6C8FF", "#5227FF", "#FF9FFC"]}
+          colors={[GOLD.gold, GOLD.pale, GOLD.deep]}
           backgroundColor="transparent"
           speed={0.5}
           streakCount={2}
@@ -56,9 +67,9 @@ function SceneRenderer({ scene }: { scene: VFXScene }) {
     case "waves":
       return (
         <GradientWaves
-          horizonColor="#5227FF"
-          waveColor="#FF9FFC"
-          crestColor="#FFFFFF"
+          horizonColor={GOLD.deep}
+          waveColor={GOLD.gold}
+          crestColor={GOLD.cream}
           speed={0.4}
           amplitude={2.5}
           waveScale={0.6}
@@ -69,11 +80,20 @@ function SceneRenderer({ scene }: { scene: VFXScene }) {
         />
       );
     case "ballpit":
-      return <Ballpit count={70} gravity={0.01} friction={0.9975} wallBounce={0.95} followCursor={false} />;
+      return (
+        <Ballpit
+          count={70}
+          gravity={0.01}
+          friction={0.9975}
+          wallBounce={0.95}
+          followCursor={false}
+          colors={[GOLD.gold, GOLD.pale, "#FFFFFF", GOLD.deep]}
+        />
+      );
     case "particles":
       return (
         <Particles
-          particleColors={["#ffffff", "#A6C8FF"]}
+          particleColors={["#ffffff", GOLD.gold, GOLD.pale]}
           particleCount={160}
           particleSpread={10}
           speed={0.1}
@@ -83,7 +103,17 @@ function SceneRenderer({ scene }: { scene: VFXScene }) {
         />
       );
     case "hyperspeed":
-      return <Hyperspeed lanesPerRoad={4} roadWidth={10} />;
+      return (
+        <Hyperspeed
+          lanesPerRoad={4}
+          roadWidth={10}
+          colors={{
+            leftCars: [GOLD.gold, GOLD.deep, GOLD.pale],
+            rightCars: ["#B8860B", "#8C6D1F", GOLD.cream],
+            lines: GOLD.cream,
+          }}
+        />
+      );
     default:
       return null;
   }
