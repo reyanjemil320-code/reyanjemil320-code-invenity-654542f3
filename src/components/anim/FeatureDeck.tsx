@@ -217,6 +217,8 @@ export default function FeatureDeck({ items, heading, sub }: FeatureDeckProps) {
   // null = nobody is hovering: the pda default, every row at full strength
   const [active, setActive] = useState<number | null>(null);
   const current = (active !== null ? items[active] : items[0]) ?? items[0];
+  // the miniature for the pinned preview panel (null only if items is empty)
+  const PreviewMock = current ? mocks[current.preview] : null;
 
   const { scrollYProgress } = useScroll({
     target: sectionRef,
@@ -250,7 +252,6 @@ export default function FeatureDeck({ items, heading, sub }: FeatureDeckProps) {
           {items.map((item, i) => {
             const lit = active === i;
             const dimmed = active !== null && active !== i;
-            const Mock = mocks[item.preview];
             return (
               <motion.div
                 key={item.title}
@@ -316,7 +317,7 @@ export default function FeatureDeck({ items, heading, sub }: FeatureDeckProps) {
                       transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
                       className="absolute inset-0"
                     >
-                      <Mock />
+                      {PreviewMock ? <PreviewMock /> : null}
                     </motion.div>
                   </AnimatePresence>
                 </>
