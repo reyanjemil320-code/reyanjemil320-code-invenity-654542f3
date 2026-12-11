@@ -1,12 +1,65 @@
 import type { Client } from "@libsql/client/web";
 
 /**
- * Idempotent schema bootstrap for tables that predate the Turso migration.
+ * Idempotent schema bootstrap.
  * Safe to call on every request; the work is cached per function instance.
  */
 let ensured: Promise<void> | null = null;
 
 async function run(db: Client): Promise<void> {
+  // users (auth) — referenced by signup/login/session lookups
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS users (
+      id TEXT PRIMARY KEY,
+      email TEXT NOT NULL UNIQUE,
+      password_hash TEXT NOT NULL,
+      email_verified INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    )
+  `);
+
+  // profiles (public member info) — base columns; extras added below via ALTER
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS profiles (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      username TEXT UNIQUE,
+      display_name TEXT,
+      company TEXT,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    )
+  `);
+
+  // sessions (bearer auth)
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS sessions (
+      token_hash TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    )
+  `);
+
+  // roles (admin flag)
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS user_roles (
+      user_id TEXT NOT NULL,
+      role TEXT NOT NULL,
+      UNIQUE(user_id, role)
+    )
+  `);
+
+  // follow graph (counted on the stats endpoint)
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS follows (
+      id TEXT PRIMARY KEY,
+      follower_id TEXT NOT NULL,
+      following_id TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+      UNIQUE(follower_id, following_id)
+    )
+  `);
+
   // inventions (created early with a basic shape; make sure all columns exist)
   await db.execute(`
     CREATE TABLE IF NOT EXISTS inventions (
