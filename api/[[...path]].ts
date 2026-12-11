@@ -21,8 +21,8 @@
 // ---------------------------------------------------------------------------
 
 import { randomUUID } from "crypto";
-import { getDb } from "./_lib/db";
-import { ensureTables } from "./_lib/tables";
+import { getDb } from "./_lib/db.js";
+import { ensureTables } from "./_lib/tables.js";
 import {
   hashPassword,
   verifyPassword,
@@ -30,7 +30,7 @@ import {
   bearerToken,
   createSession,
   getSessionUser,
-} from "./_lib/auth";
+} from "./_lib/auth.js";
 
 /* ------------------------------ shared helpers --------------------------- */
 
@@ -805,7 +805,7 @@ const routes: Record<string, (req: Request) => Promise<Response>> = {
   "admin-role": handleAdminRole,
 };
 
-export default async function handler(req: Request): Promise<Response> {
+async function handler(req: Request): Promise<Response> {
   try {
     const { pathname } = new URL(req.url);
     const path = pathname.replace(/^\/api\//, "").replace(/\/+$/, "");
@@ -821,3 +821,6 @@ export default async function handler(req: Request): Promise<Response> {
     return Response.json({ error: message }, { status: 500 });
   }
 }
+
+// Vercel Node.js runtime expects the Web Standard object form:
+export default { fetch: handler };
