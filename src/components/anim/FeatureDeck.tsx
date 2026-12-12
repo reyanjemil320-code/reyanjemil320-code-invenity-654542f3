@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import {
   AnimatePresence,
@@ -42,7 +42,7 @@ interface FeatureDeckProps {
 
 /* ------------------------------------------------------------------ */
 /* the live-preview mocks - each one is a miniature of the space the   */
-/* row leads to, drawn in pure markup (no image assets to load)        */
+/* sentence leads to, drawn in pure markup (no image assets to load)   */
 /* ------------------------------------------------------------------ */
 
 function MockShowcase() {
@@ -202,31 +202,45 @@ const mocks: Record<DeckPreviewKind, () => ReactNode> = {
 };
 
 /* ------------------------------------------------------------------ */
-/* THE DECK - the interaction from the owner's reference video:        */
-/* four full-width rows; the row under the pointer stays bright while  */
-/* every other row dims to a whisper; a preview panel pinned on the    */
-/* right swaps to the row's own miniature. Rows stagger-slide in, and  */
-/* the whole deck rides a scroll spring, so content glides instead of  */
-/* stepping with the scrollbar. Touch and reduced-motion get the same  */
-/* list with none of the pointer theatre.                              */
+/* THE DECK - one card that fills the entire space. The sentences live */
+/* inside it at the top; the live preview fills every pixel below.     */
+/* The deck runs itself: an automatic cycle lights one sentence at a   */
+/* time and swaps the preview to match - no hovering required.         */
+/* Pointing at a sentence takes over and pauses the show; leaving the  */
+/* card hands control back to the cycle. The whole thing still rides   */
+/* the scroll spring, so it glides instead of stepping.                */
 /* ------------------------------------------------------------------ */
+
+const CYCLE_MS = 4200;
 
 export default function FeatureDeck({ items, heading, sub }: FeatureDeckProps) {
   const reduced = useReducedMotion();
   const sectionRef = useRef<HTMLDivElement>(null);
-  // null = nobody is hovering: the pda default, every row at full strength
-  const [active, setActive] = useState<number | null>(null);
-  const current = (active !== null ? items[active] : items[0]) ?? items[0];
-  // the miniature for the pinned preview panel (null only if items is empty)
+  const [active, setActive] = useState(0);
+  // true while the visitor is pointing at (or focusing) a sentence -
+  // the auto-show pauses and their pick leads the stage
+  const [paused, setPaused] = useState(false);
+
+  // the auto-show - the deck walks itself, one sentence at a time
+  useEffect(() => {
+    if (paused || items.length <= 1) return;
+    const timer = window.setInterval(() => {
+      setActive((a) => (a + 1) % items.length);
+    }, CYCLE_MS);
+    return () => window.clearInterval(timer);
+  }, [paused, items.length]);
+
+  const current = items[active] ?? items[0];
+  // the miniature shown on the stage below the sentences (null only if empty)
   const PreviewMock = current ? mocks[current.preview] : null;
 
   const { scrollYProgress } = useScroll({
     target: sectionRef,
     offset: ["start end", "end start"],
   });
-  // the glide - scroll position mapped onto a soft spring so the deck
+  // the glide - scroll position mapped onto a soft spring so the card
   // slides, it never snaps
-  const glideRaw = useTransform(scrollYProgress, [0, 1], [48, -48]);
+  const glideRaw = useTransform(scrollYProgress, [0, 1], [36, -36]);
   const glide = useSpring(glideRaw, { stiffness: 55, damping: 18, mass: 0.6 });
 
   return (
@@ -242,70 +256,100 @@ export default function FeatureDeck({ items, heading, sub }: FeatureDeckProps) {
         <p className="mt-4 text-lg text-muted-foreground">{sub}</p>
       </motion.div>
 
-      <div className="mt-12 grid gap-12 md:mt-16 lg:grid-cols-[minmax(0,1fr)_20rem] lg:gap-16">
-        {/* the rows - the reference video's list, one per feature */}
+      {/* the glide wrapper carries the scroll spring; the entrance lives on
+          the card itself - two layers so the motions never fight */}
+      <motion.div style={reduced ? undefined : { y: glide }} className="mt-12 md:mt-16">
         <motion.div
-          style={reduced ? undefined : { y: glide }}
-          className="flex flex-col"
-          onMouseLeave={() => setActive(null)}
+          initial={reduced ? undefined : { opacity: 0, y: 34 }}
+          whileInView={reduced ? undefined : { opacity: 1, y: 0 }}
+          viewport={{ once: true, margin: "-80px" }}
+          transition={{ duration: 0.8, ease: [0.22, 1, 0.36, 1] }}
         >
-          {items.map((item, i) => {
-            const lit = active === i;
-            const dimmed = active !== null && active !== i;
-            return (
-              <motion.div
-                key={item.title}
-                initial={reduced ? undefined : { opacity: 0, y: 56 }}
-                whileInView={reduced ? undefined : { opacity: 1, y: 0 }}
-                viewport={{ once: true, margin: "-60px" }}
-                transition={{ duration: 0.65, delay: i * 0.1, ease: [0.22, 1, 0.36, 1] }}
-                className={`transition-opacity duration-300 ${dimmed ? "lg:opacity-40" : "lg:opacity-100"}`}
-              >
-                <Link
-                  to={item.to}
-                  data-cursor={item.cursor}
-                  onMouseEnter={() => setActive(i)}
-                  onFocus={() => setActive(i)}
-                  className="group relative flex items-center gap-4 border-b border-border/40 py-7 md:gap-6 md:py-9"
-                >
-                  <span
-                    className={`w-8 shrink-0 text-xs font-bold tracking-widest transition-colors duration-300 md:text-sm ${
-                      lit ? "text-accent" : "text-muted-foreground/50"
-                    }`}
-                  >
-                    {String(i + 1).padStart(2, "0")}
-                  </span>
-                  <span className="hidden h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-accent/30 bg-accent/10 text-accent transition-transform duration-300 group-hover:scale-110 group-hover:glow-gold md:inline-flex">
-                    <item.icon className="h-5 w-5" />
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-2xl font-bold leading-tight transition-transform duration-300 ease-out group-hover:translate-x-1.5 md:text-4xl lg:text-[2.6rem]">
-                      {item.title}
-                    </span>
-                    <span className="mt-1.5 block max-w-xl text-sm leading-relaxed text-muted-foreground md:text-[15px]">
-                      {item.desc}
-                    </span>
-                  </span>
-                  <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-border/50 text-muted-foreground transition-all duration-300 group-hover:border-accent/60 group-hover:text-accent group-hover:glow-gold">
-                    <ArrowUpRight className="h-4 w-4" />
-                  </span>
-                  {/* the gold line that draws itself under the lit row */}
-                  <span className="pointer-events-none absolute inset-x-0 bottom-0 h-px origin-left scale-x-0 bg-gradient-to-r from-accent via-accent/70 to-transparent transition-transform duration-500 ease-out group-hover:scale-x-100" />
-                </Link>
-              </motion.div>
-            );
-          })}
-        </motion.div>
+          <div className="relative flex flex-col overflow-hidden rounded-3xl border border-accent/25 bg-card/80 backdrop-blur-md elegant-shadow">
+            <div className="starfield pointer-events-none absolute inset-0 opacity-40" />
 
-        {/* the pinned preview - swaps with the hovered row and stays put
-            while the rows slide past, exactly like the reference video */}
-        <div className="hidden lg:block">
-          <div className="sticky top-28">
-            <div className="relative h-60 overflow-hidden rounded-2xl border border-accent/25 bg-card/80 backdrop-blur-md elegant-shadow">
-              <div className="starfield pointer-events-none absolute inset-0 opacity-40" />
+            {/* the sentences - inside the card, above the preview */}
+            <div
+              className="relative z-10 px-5 pt-3 md:px-8 md:pt-4"
+              onMouseLeave={() => setPaused(false)}
+            >
+              {items.map((item, i) => {
+                const lit = active === i;
+                return (
+                  <motion.div
+                    key={item.title}
+                    initial={reduced ? undefined : { opacity: 0, y: 40 }}
+                    whileInView={reduced ? undefined : { opacity: 1, y: 0 }}
+                    viewport={{ once: true, margin: "-40px" }}
+                    transition={{ duration: 0.6, delay: i * 0.08, ease: [0.22, 1, 0.36, 1] }}
+                  >
+                    <Link
+                      to={item.to}
+                      data-cursor={item.cursor}
+                      onMouseEnter={() => {
+                        setActive(i);
+                        setPaused(true);
+                      }}
+                      onFocus={() => {
+                        setActive(i);
+                        setPaused(true);
+                      }}
+                      className={`group relative flex items-center gap-4 border-b border-border/40 py-4 transition-opacity duration-300 md:gap-5 md:py-5 ${
+                        lit ? "opacity-100" : "opacity-45 hover:opacity-75"
+                      }`}
+                    >
+                      <span
+                        className={`w-8 shrink-0 text-xs font-bold tracking-widest transition-colors duration-300 md:text-sm ${
+                          lit ? "text-accent" : "text-muted-foreground/50"
+                        }`}
+                      >
+                        {String(i + 1).padStart(2, "0")}
+                      </span>
+                      <span
+                        className={`hidden h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-accent/30 bg-accent/10 text-accent transition-transform duration-300 sm:inline-flex ${
+                          lit ? "scale-110 glow-gold" : ""
+                        }`}
+                      >
+                        <item.icon className="h-5 w-5" />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span
+                          className={`block text-xl font-bold leading-tight transition-all duration-300 ease-out md:text-2xl lg:text-3xl ${
+                            lit ? "translate-x-1.5 text-accent" : ""
+                          }`}
+                        >
+                          {item.title}
+                        </span>
+                        <span className="mt-1 block max-w-2xl text-xs leading-relaxed text-muted-foreground md:text-sm">
+                          {item.desc}
+                        </span>
+                      </span>
+                      <span
+                        className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border transition-all duration-300 ${
+                          lit
+                            ? "border-accent/60 text-accent glow-gold"
+                            : "border-border/50 text-muted-foreground"
+                        }`}
+                      >
+                        <ArrowUpRight className="h-4 w-4" />
+                      </span>
+                      {/* the gold line that draws itself under the lit sentence */}
+                      <span
+                        className={`pointer-events-none absolute inset-x-0 bottom-0 h-px origin-left bg-gradient-to-r from-accent via-accent/70 to-transparent transition-transform duration-500 ease-out ${
+                          lit ? "scale-x-100" : "scale-x-0"
+                        }`}
+                      />
+                    </Link>
+                  </motion.div>
+                );
+              })}
+            </div>
+
+            {/* the live stage - fills every remaining pixel of the card */}
+            <div className="relative z-10 min-h-[320px] flex-1 sm:min-h-[400px] md:min-h-[460px] lg:min-h-[540px]">
               {current && (
                 <>
-                  <div className="absolute left-4 top-3.5 z-10 text-[10px] font-bold uppercase tracking-[0.2em] text-accent">
+                  <div className="absolute left-5 top-3.5 z-10 text-[10px] font-bold uppercase tracking-[0.2em] text-accent md:left-8">
                     {current.tag}
                   </div>
                   <AnimatePresence initial={false}>
@@ -323,12 +367,24 @@ export default function FeatureDeck({ items, heading, sub }: FeatureDeckProps) {
                 </>
               )}
             </div>
-            <p className="mt-3 text-center text-[10px] uppercase tracking-[0.2em] text-muted-foreground/60">
-              hover a row &mdash; live preview
-            </p>
+
+            {/* the cycle line - fills across the bottom on the auto-show's clock */}
+            {!paused && !reduced && items.length > 1 && (
+              <motion.span
+                key={active}
+                className="absolute bottom-0 left-0 z-20 h-[2px] w-full origin-left bg-gradient-to-r from-accent via-accent/70 to-transparent"
+                initial={{ scaleX: 0 }}
+                animate={{ scaleX: 1 }}
+                transition={{ duration: CYCLE_MS / 1000, ease: "linear" }}
+              />
+            )}
           </div>
-        </div>
-      </div>
+
+          <p className="mt-4 text-center text-[10px] uppercase tracking-[0.2em] text-muted-foreground/60">
+            auto-cycling &mdash; live preview
+          </p>
+        </motion.div>
+      </motion.div>
     </div>
   );
 }
