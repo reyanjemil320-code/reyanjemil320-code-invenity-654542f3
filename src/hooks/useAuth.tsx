@@ -35,6 +35,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       });
   }, []);
 
+  // Any API call that comes back "Sign in first" while a token existed
+  // dispatches this: the session is dead (banned, expired, or wiped), so the
+  // whole app drops the signed-in state at once instead of showing a profile
+  // that answers every action with "sign in first".
+  useEffect(() => {
+    const onDeadSession = () => {
+      setUser(null);
+      setIsAdmin(false);
+    };
+    window.addEventListener("invenity:session-dead", onDeadSession);
+    return () => window.removeEventListener("invenity:session-dead", onDeadSession);
+  }, []);
+
   // Called by the Auth page right after a successful signup/login, so the
   // whole app (navbar etc.) switches to the signed-in UI without a reload.
   const signIn = (u: AuthUser) => {

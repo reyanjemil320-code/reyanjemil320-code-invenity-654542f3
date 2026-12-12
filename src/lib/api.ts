@@ -39,11 +39,27 @@ export async function fetchJson<T>(url: string, options?: RequestInit): Promise<
   return (await res.json()) as T;
 }
 
+// The server's wording for "your session is gone". When a request sent WITH
+// a token comes back with one of these, the token is dead (logged out
+// elsewhere, banned, or the session store moved on): clear it immediately so
+// the UI drops the zombie "signed-in" state instead of telling a signed-in
+// visitor to "sign in first" on every action.
+const DEAD_SESSION = /^(Sign in first|Not signed in|Sign in to)/i;
+
 export async function fetchAuth<T>(url: string, options: RequestInit = {}): Promise<T> {
   const token = getToken();
   const headers = new Headers(options.headers ?? {});
   if (token) headers.set("Authorization", `Bearer ${token}`);
-  return fetchJson<T>(url, { ...options, headers });
+  try {
+    return await fetchJson<T>(url, { ...options, headers });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "";
+    if (token && DEAD_SESSION.test(message)) {
+      clearToken();
+      window.dispatchEvent(new CustomEvent("invenity:session-dead"));
+    }
+    throw err;
+  }
 }
 
 export interface SiteStats {
@@ -127,12 +143,35 @@ export interface AdminMember {
   created_at: string;
   invention_count: number;
   isAdmin: boolean;
+  banned: boolean;
+}
+
+export interface AdminPost {
+  id: string;
+  user_id: string;
+  body: string;
+  image_url: string | null;
+  created_at: string;
+  hidden: boolean;
+  like_count: number;
+  author_name: string | null;
+  author_username: string | null;
 }
 
 export interface AdminOverview {
   members: AdminMember[];
-  inventions: { id: string; user_id: string; title: string; category: string; created_at: string }[];
-  totals: { members: number; inventions: number; admins: number };
+  inventions: {
+    id: string;
+    user_id: string;
+    title: string;
+    category: string;
+    created_at: string;
+    hidden: boolean;
+    has_video: boolean;
+    has_image: boolean;
+  }[];
+  posts: AdminPost[];
+  totals: { members: number; inventions: number; admins: number; posts: number };
 }
 
 /* ---------- Typed endpoint helpers ---------- */
@@ -166,7 +205,19 @@ export async function fetchProfile(): Promise<{ profile: ProfileData | null; cou
 }
 
 export async function fetchAdminOverview(): Promise<AdminOverview> {
-  return fetchAuth("/api/admin-overview");
+  return fetchAuth("/api/auth/admin-extra");
+}
+
+/* ---------- Feed social hydration ---------- */
+
+export async function fetchLikesSummary(
+  postIds: string[],
+  authorIds: string[],
+): Promise<{ likes: Record<string, number>; liked: string[]; following: string[] }> {
+  const qs = new URLSearchParams();
+  if (postIds.length) qs.set("posts", postIds.join(","));
+  if (authorIds.length) qs.set("authors", authorIds.join(","));
+  return fetchAuth(`/api/auth/likes-summary?${qs.toString()}`);
 }
 
 /* ---------- The Network (posts) ---------- */
@@ -178,6 +229,10 @@ export interface NetworkPost {
   image_url: string | null;
   invention_id: string | null;
   created_at: string;
+  hidden?: boolean;
+  like_count?: number;
+  liked_by_viewer?: boolean;
+  viewer_follows_author?: boolean;
   author: {
     display_name: string | null;
     username: string | null;
@@ -327,6 +382,80 @@ export async function updateInvention(input: InventionUpdateInput): Promise<void
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
+  });
+}
+
+/* ---------- Password change (every member, the admin included) ---------- */
+
+export async function changePassword(input: { current_password: string; new_password: string }): Promise<void> {
+  await fetchAuth("/api/auth/password-change", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+/* ---------- Social: likes + follows ---------- */
+
+export async function toggleLike(postId: string): Promise<{ liked: boolean; count: number }> {
+  return fetchAuth("/api/auth/likes-toggle", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ post_id: postId }),
+  });
+}
+
+export async function toggleFollow(userId: string): Promise<{ following: boolean; followers: number }> {
+  return fetchAuth("/api/auth/follow-toggle", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ user_id: userId }),
+  });
+}
+
+/* ---------- Admin controller ---------- */
+
+export async function adminBan(userId: string, ban: boolean): Promise<{ banned: boolean }> {
+  const res = await fetchAuth<{ ok: boolean; banned: boolean }>("/api/auth/admin-ban", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ user_id: userId, ban }),
+  });
+  return { banned: res.banned };
+}
+
+export async function adminModerate(input: {
+  type: "invention" | "post";
+  id: string;
+  action: "delete" | "clear_video";
+}): Promise<void> {
+  await fetchAuth("/api/auth/admin-moderate", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+/* ---------- Live-preview slides (admin-managed) ---------- */
+
+export interface DeckSlide {
+  image: string;
+  title: string;
+  desc: string;
+  tag: string;
+  to: string;
+}
+
+export async function fetchSlides(): Promise<DeckSlide[] | null> {
+  const res = await fetchJson<{ slides: DeckSlide[] | null }>("/api/auth/slides-get");
+  return res.slides;
+}
+
+export async function saveSlides(slides: DeckSlide[]): Promise<void> {
+  await fetchAuth("/api/auth/slides-set", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ slides }),
   });
 }
 
