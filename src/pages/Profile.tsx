@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { FileVideo, Globe, Image as ImageIcon, Loader2, MapPin, Pencil, Save, Sparkles, Trash2, Trophy, X } from "lucide-react";
+import { FileVideo, Globe, Image as ImageIcon, KeyRound, Loader2, MapPin, Pencil, Save, Sparkles, Trash2, Trophy, X } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -16,7 +16,7 @@ import {
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import {
-  fetchAuth, fetchInvention, fetchInventions, fetchProfile, updateInvention,
+  changePassword, fetchAuth, fetchInvention, fetchInventions, fetchProfile, updateInvention,
   type Invention, type ProfileData,
 } from "@/lib/api";
 import { compressImage } from "@/lib/media";
@@ -335,6 +335,12 @@ export default function Profile() {
   const [voteCount, setVoteCount] = useState(0);
   const [editingId, setEditingId] = useState<string | null>(null);
 
+  // password change
+  const [pwCurrent, setPwCurrent] = useState("");
+  const [pwNew, setPwNew] = useState("");
+  const [pwConfirm, setPwConfirm] = useState("");
+  const [pwBusy, setPwBusy] = useState(false);
+
   const reloadInventions = async () => {
     if (!user) return;
     try {
@@ -411,6 +417,29 @@ export default function Profile() {
       toast.error(err instanceof Error ? err.message : "Could not save your profile.");
     } finally {
       setSaving(false);
+    }
+  };
+
+  const doChangePassword = async () => {
+    if (pwNew !== pwConfirm) {
+      toast.error("The two new passwords do not match.");
+      return;
+    }
+    if (pwNew.length < 8 || !/[A-Za-z]/.test(pwNew) || !/[0-9]/.test(pwNew)) {
+      toast.error("New password must be at least 8 characters with letters and numbers.");
+      return;
+    }
+    setPwBusy(true);
+    try {
+      await changePassword({ current_password: pwCurrent, new_password: pwNew });
+      setPwCurrent("");
+      setPwNew("");
+      setPwConfirm("");
+      toast.success("Password changed. Other devices were signed out.");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not change the password.");
+    } finally {
+      setPwBusy(false);
     }
   };
 
@@ -513,6 +542,58 @@ export default function Profile() {
                 <Button onClick={saveProfile} disabled={saving || loading} className="btn-shine glow-shadow w-full rounded-full bg-gradient-primary">
                   {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
                   Save profile
+                </Button>
+              </div>
+            </Card>
+
+            <Card className="glass-strong card-lift p-6">
+              <div className="flex items-center gap-2">
+                <KeyRound className="h-5 w-5 text-accent" />
+                <h2 className="text-xl font-bold">Change password</h2>
+              </div>
+              <p className="mt-2 text-sm text-muted-foreground">
+                Set a new sign-in password. Your other devices are signed out when it changes.
+              </p>
+              <div className="mt-5 space-y-4">
+                <div>
+                  <Label htmlFor="pw-current">Current password</Label>
+                  <Input
+                    id="pw-current"
+                    type="password"
+                    autoComplete="current-password"
+                    value={pwCurrent}
+                    onChange={(e) => setPwCurrent(e.target.value)}
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="pw-new">New password</Label>
+                  <Input
+                    id="pw-new"
+                    type="password"
+                    autoComplete="new-password"
+                    placeholder="At least 8 characters with letters and numbers"
+                    value={pwNew}
+                    onChange={(e) => setPwNew(e.target.value)}
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="pw-confirm">Repeat the new password</Label>
+                  <Input
+                    id="pw-confirm"
+                    type="password"
+                    autoComplete="new-password"
+                    value={pwConfirm}
+                    onChange={(e) => setPwConfirm(e.target.value)}
+                  />
+                </div>
+                <Button
+                  onClick={doChangePassword}
+                  disabled={pwBusy || !pwCurrent || !pwNew || !pwConfirm}
+                  className="w-full rounded-full border-accent/40 bg-accent/10 text-accent transition-smooth hover:bg-accent/20"
+                  variant="outline"
+                >
+                  {pwBusy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <KeyRound className="mr-2 h-4 w-4" />}
+                  Change password
                 </Button>
               </div>
             </Card>
