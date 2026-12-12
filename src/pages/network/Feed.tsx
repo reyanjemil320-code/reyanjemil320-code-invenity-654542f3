@@ -1,16 +1,24 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { ArrowUpRight, Image as ImageIcon, Lightbulb, Loader2, Send, Sparkles, Trash2 } from "lucide-react";
+import {
+  ArrowUpRight, Heart, Image as ImageIcon, Lightbulb, Link2, Loader2, Mail,
+  MessageCircle, Send, Share2, Sparkles, Trash2, UserCheck, UserPlus,
+} from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
-import {
-  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { useAuth } from "@/hooks/useAuth";
-import { fetchInvention, createNetworkPost, deleteNetworkPost, fetchNetworkPosts, type InventionDetail, type NetworkPost } from "@/lib/api";
+import {
+  fetchInvention, createNetworkPost, deleteNetworkPost, fetchNetworkPosts,
+  fetchLikesSummary, toggleLike, toggleFollow, type InventionDetail, type NetworkPost,
+} from "@/lib/api";
 import { compressImage } from "@/lib/media";
 import { AutoVideo } from "@/components/home/TrendingNow";
 import { toast } from "sonner";
@@ -139,13 +147,78 @@ function HomeSpotlight() {
   );
 }
 
-/** One post in the feed. */
-function PostCard({ post, canDelete, onDelete }: { post: NetworkPost; canDelete: boolean; onDelete: (id: string) => void }) {
+/** One post in the feed - with the social layer: like, share, send, follow. */
+function PostCard({
+  post,
+  canDelete,
+  onDelete,
+  viewerId,
+}: {
+  post: NetworkPost;
+  canDelete: boolean;
+  onDelete: (id: string) => void;
+  viewerId: string | null;
+}) {
   const name = post.author.display_name || post.author.username || "Inventor";
   const initial = name.slice(0, 1).toUpperCase();
+  const isMine = viewerId === post.user_id;
+
+  const [liked, setLiked] = useState(!!post.liked_by_viewer);
+  const [likeCount, setLikeCount] = useState(post.like_count ?? 0);
+  const [likeBusy, setLikeBusy] = useState(false);
+  const [following, setFollowing] = useState(!!post.viewer_follows_author);
+  const [followBusy, setFollowBusy] = useState(false);
+
+  const postUrl = `${window.location.origin}/network/feed#post-${post.id}`;
+  const shareText = post.body.length > 90 ? `${post.body.slice(0, 90)}…` : post.body;
+
+  const onLike = async () => {
+    if (!viewerId) {
+      toast.error("Sign in to like posts.");
+      return;
+    }
+    if (likeBusy) return;
+    setLikeBusy(true);
+    try {
+      const res = await toggleLike(post.id);
+      setLiked(res.liked);
+      setLikeCount(res.count);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not register the like.");
+    } finally {
+      setLikeBusy(false);
+    }
+  };
+
+  const onFollow = async () => {
+    if (!viewerId) {
+      toast.error("Sign in to follow inventors.");
+      return;
+    }
+    if (followBusy) return;
+    setFollowBusy(true);
+    try {
+      const res = await toggleFollow(post.user_id);
+      setFollowing(res.following);
+      toast.success(res.following ? `Following ${name}.` : `Unfollowed ${name}.`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not update the follow.");
+    } finally {
+      setFollowBusy(false);
+    }
+  };
+
+  const copyLink = async () => {
+    try {
+      await navigator.clipboard.writeText(postUrl);
+      toast.success("Post link copied - paste it anywhere.");
+    } catch {
+      toast.error("Could not copy the link.");
+    }
+  };
 
   return (
-    <Card className="glass-strong card-lift animate-rise overflow-hidden p-0">
+    <Card id={`post-${post.id}`} className="glass-strong card-lift animate-rise overflow-hidden p-0">
       <div className="flex items-center gap-3 px-5 pt-4">
         <Link to={`/inventor/${post.user_id}`} data-cursor="Open the account">
           <Avatar className="h-10 w-10 border border-accent/40">
@@ -163,6 +236,27 @@ function PostCard({ post, canDelete, onDelete }: { post: NetworkPost; canDelete:
             {post.author.username ? `@${post.author.username} · ` : ""}{timeAgo(post.created_at)}
           </p>
         </div>
+
+        {/* Follow the author right from their post */}
+        {!isMine && (
+          <Button
+            variant={following ? "outline" : "default"}
+            size="sm"
+            className="h-7 rounded-full px-3 text-xs"
+            disabled={followBusy}
+            onClick={onFollow}
+          >
+            {followBusy ? (
+              <Loader2 className="mr-1 h-3 w-3 animate-spin" />
+            ) : following ? (
+              <UserCheck className="mr-1 h-3 w-3" />
+            ) : (
+              <UserPlus className="mr-1 h-3 w-3" />
+            )}
+            {following ? "Following" : "Follow"}
+          </Button>
+        )}
+
         {canDelete && (
           <AlertDialog>
             <AlertDialogTrigger asChild>
@@ -193,7 +287,7 @@ function PostCard({ post, canDelete, onDelete }: { post: NetworkPost; canDelete:
       {post.invention && (
         <Link
           to={`/inventions/${post.invention.id}`}
-          className="mx-5 mb-5 mt-3 flex items-center gap-3 rounded-2xl border border-accent/30 bg-accent/5 p-3 transition-smooth hover:border-accent/60 hover:bg-accent/10"
+          className="mx-5 mb-4 mt-3 flex items-center gap-3 rounded-2xl border border-accent/30 bg-accent/5 p-3 transition-smooth hover:border-accent/60 hover:bg-accent/10"
           data-cursor="See the invention"
         >
           {post.invention.cover_image_url ? (
@@ -210,6 +304,66 @@ function PostCard({ post, canDelete, onDelete }: { post: NetworkPost; canDelete:
           <ArrowUpRight className="h-4 w-4 shrink-0 text-accent" />
         </Link>
       )}
+
+      {/* the social row - like, share, send */}
+      <div className="flex items-center gap-1 border-t border-border/40 px-3 py-1.5">
+        <Button
+          variant="ghost"
+          size="sm"
+          className={`h-8 rounded-full px-3 text-xs ${liked ? "text-accent" : "text-muted-foreground"}`}
+          disabled={likeBusy}
+          onClick={onLike}
+          aria-pressed={liked}
+        >
+          {likeBusy ? (
+            <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+          ) : (
+            <Heart className={`mr-1.5 h-3.5 w-3.5 ${liked ? "fill-accent" : ""}`} />
+          )}
+          {likeCount > 0 ? likeCount : "Like"}
+        </Button>
+
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="ghost" size="sm" className="h-8 rounded-full px-3 text-xs text-muted-foreground">
+              <Share2 className="mr-1.5 h-3.5 w-3.5" /> Share
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="glass-strong rounded-xl">
+            <DropdownMenuItem onClick={copyLink}>
+              <Link2 className="mr-2 h-3.5 w-3.5" /> Copy link
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onClick={() =>
+                window.open(`https://wa.me/?text=${encodeURIComponent(`${shareText}\n${postUrl}`)}`, "_blank")}
+            >
+              <MessageCircle className="mr-2 h-3.5 w-3.5" /> WhatsApp
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onClick={() =>
+                window.open(`https://twitter.com/intent/tweet?text=${encodeURIComponent(shareText)}&url=${encodeURIComponent(postUrl)}`, "_blank")}
+            >
+              <Share2 className="mr-2 h-3.5 w-3.5" /> Share on X
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onClick={() =>
+                window.open(`mailto:?subject=${encodeURIComponent("An Invenity post worth seeing")}&body=${encodeURIComponent(`${shareText}\n${postUrl}`)}`)}
+            >
+              <Mail className="mr-2 h-3.5 w-3.5" /> Email
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+
+        <Button
+          variant="ghost"
+          size="sm"
+          className="h-8 rounded-full px-3 text-xs text-muted-foreground"
+          onClick={() =>
+            window.open(`https://wa.me/?text=${encodeURIComponent(`${shareText}\n${postUrl}`)}`, "_blank")}
+        >
+          <Send className="mr-1.5 h-3.5 w-3.5" /> Send
+        </Button>
+      </div>
     </Card>
   );
 }
@@ -226,7 +380,29 @@ export default function Feed() {
   const loadPosts = useCallback(async () => {
     try {
       const list = await fetchNetworkPosts({ limit: 60 });
-      setPosts(list);
+      // Hydrate the social layer in one call: like counts for every post,
+      // which ones the viewer already liked, which authors the viewer follows
+      try {
+        const ids = list.map((p) => p.id);
+        if (ids.length > 0) {
+          const authors = [...new Set(list.map((p) => p.user_id))];
+          const summary = await fetchLikesSummary(ids, authors);
+          const likedSet = new Set(summary.liked);
+          const followSet = new Set(summary.following);
+          setPosts(
+            list.map((p) => ({
+              ...p,
+              like_count: summary.likes[p.id] ?? 0,
+              liked_by_viewer: likedSet.has(p.id),
+              viewer_follows_author: followSet.has(p.user_id),
+            })),
+          );
+        } else {
+          setPosts(list);
+        }
+      } catch {
+        setPosts(list);
+      }
     } catch {
       /* keep the current list on transient errors */
     } finally {
@@ -357,7 +533,13 @@ export default function Feed() {
       ) : (
         <div className="space-y-5">
           {posts.map((post) => (
-            <PostCard key={post.id} post={post} canDelete={canDelete(post)} onDelete={removePost} />
+            <PostCard
+              key={post.id}
+              post={post}
+              canDelete={canDelete(post)}
+              onDelete={removePost}
+              viewerId={user?.id ?? null}
+            />
           ))}
         </div>
       )}
