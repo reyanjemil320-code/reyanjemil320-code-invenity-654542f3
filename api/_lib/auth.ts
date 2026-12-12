@@ -59,6 +59,13 @@ export async function getSessionUser(db: Client, req: Request): Promise<SessionU
   });
   const row = result.rows[0] as { id: string; email: string; display_name: string | null } | undefined;
   if (!row) return null;
+  // A banned member is signed out everywhere: their session no longer counts
+  const banned = await db.execute({
+    sql: "SELECT banned FROM users WHERE id = ? LIMIT 1",
+    args: [row.id],
+  });
+  const banRow = banned.rows[0] as { banned: number | null } | undefined;
+  if (banRow && Number(banRow.banned ?? 0) === 1) return null;
   const roles = await db.execute({
     sql: "SELECT role FROM user_roles WHERE user_id = ? AND role = 'admin' LIMIT 1",
     args: [row.id],
