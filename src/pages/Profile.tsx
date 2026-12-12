@@ -1,18 +1,328 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Globe, Loader2, MapPin, Save, Sparkles, Trophy } from "lucide-react";
+import { FileVideo, Globe, Image as ImageIcon, Loader2, MapPin, Pencil, Save, Sparkles, Trash2, Trophy, X } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { fetchAuth, fetchInventions, fetchProfile, type Invention, type ProfileData } from "@/lib/api";
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
+import {
+  fetchAuth, fetchInvention, fetchInventions, fetchProfile, updateInvention,
+  type Invention, type ProfileData,
+} from "@/lib/api";
 import { compressImage } from "@/lib/media";
 import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
+
+const CATEGORIES = [
+  { value: "clean_energy", label: "Clean Energy" },
+  { value: "biotech", label: "BioTech" },
+  { value: "infrastructure", label: "Infrastructure" },
+  { value: "consumer_goods", label: "Consumer Goods" },
+  { value: "agriculture", label: "Agriculture" },
+  { value: "health_tech", label: "Health Tech" },
+  { value: "ai_software", label: "AI / Software" },
+  { value: "transportation", label: "Transportation" },
+  { value: "other", label: "Other" },
+];
+
+const STATUSES = [
+  { value: "concept", label: "Concept" },
+  { value: "prototype_ready", label: "Prototype Ready" },
+  { value: "patent_pending", label: "Patent Pending" },
+  { value: "available", label: "Available for License" },
+  { value: "licensed", label: "Licensed" },
+];
+
+interface EditForm {
+  title: string;
+  description: string;
+  category: string;
+  status: string;
+  location: string;
+  patent_status: string;
+  technical_details: string;
+  use_case: string;
+  industrial_application: string;
+  current_milestone: string;
+  video_url: string;
+  cover_image_url: string | null; // null = keep current, "" = cleared
+  gallery_urls: string[] | null; // null = keep current
+}
+
+const emptyForm: EditForm = {
+  title: "", description: "", category: "other", status: "concept", location: "",
+  patent_status: "", technical_details: "", use_case: "", industrial_application: "",
+  current_milestone: "", video_url: "", cover_image_url: null, gallery_urls: null,
+};
+
+/** Edit dialog for one of your inventions — text, cover image, gallery and video. */
+function InventionEditDialog({
+  inventionId,
+  open,
+  onOpenChange,
+  onSaved,
+}: {
+  inventionId: string;
+  open: boolean;
+  onOpenChange: (v: boolean) => void;
+  onSaved: () => void;
+}) {
+  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [form, setForm] = useState<EditForm>(emptyForm);
+  const [currentCover, setCurrentCover] = useState<string | null>(null);
+  const [currentGallery, setCurrentGallery] = useState<string[]>([]);
+  const [coverFile, setCoverFile] = useState<File | null>(null);
+  const [galleryFiles, setGalleryFiles] = useState<File[]>([]);
+
+  const set = (patch: Partial<EditForm>) => setForm((prev) => ({ ...prev, ...patch }));
+
+  useEffect(() => {
+    if (!open || !inventionId) return;
+    let cancelled = false;
+    setLoading(true);
+    fetchInvention(inventionId)
+      .then((d) => {
+        if (cancelled) return;
+        const inv = d.invention;
+        setForm({
+          title: inv.title,
+          description: inv.description,
+          category: inv.category,
+          status: inv.status,
+          location: inv.location ?? "",
+          patent_status: inv.patent_status ?? "",
+          technical_details: inv.technical_details ?? "",
+          use_case: inv.use_case ?? "",
+          industrial_application: inv.industrial_application ?? "",
+          current_milestone: inv.current_milestone ?? "",
+          video_url: inv.video_url ?? "",
+          cover_image_url: null,
+          gallery_urls: null,
+        });
+        setCurrentCover(inv.cover_image_url);
+        setCurrentGallery(inv.gallery_urls ?? []);
+      })
+      .catch(() => {
+        if (!cancelled) toast.error("Could not load the invention for editing.");
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, inventionId]);
+
+  const save = async () => {
+    setSaving(true);
+    try {
+      const payload: Record<string, unknown> = {
+        id: inventionId,
+        title: form.title,
+        description: form.description,
+        category: form.category,
+        status: form.status,
+        location: form.location,
+        patent_status: form.patent_status,
+        technical_details: form.technical_details,
+        use_case: form.use_case,
+        industrial_application: form.industrial_application,
+        current_milestone: form.current_milestone,
+        video_url: form.video_url,
+      };
+
+      if (coverFile) {
+        const compressed = await compressImage(coverFile, { maxDimension: 1200, maxBytes: 150_000 });
+        payload.cover_image_url = compressed.dataUrl;
+      } else if (form.cover_image_url === "") {
+        payload.cover_image_url = ""; // explicit clear
+      }
+
+      if (galleryFiles.length > 0) {
+        const compressedList: string[] = [];
+        for (const f of galleryFiles.slice(0, 6)) {
+          const c = await compressImage(f, { maxDimension: 1100, maxBytes: 130_000 });
+          compressedList.push(c.dataUrl);
+        }
+        payload.gallery_urls = compressedList;
+      } else if (form.gallery_urls !== null) {
+        payload.gallery_urls = [];
+      }
+
+      await updateInvention(payload as never);
+      toast.success("Invention updated.");
+      onOpenChange(false);
+      onSaved();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not save your changes.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="glass-strong max-h-[85vh] max-w-2xl overflow-y-auto rounded-3xl border-accent/25">
+        <DialogHeader>
+          <DialogTitle>Edit invention</DialogTitle>
+          <DialogDescription>Update the story, the images and the video — changes go live immediately.</DialogDescription>
+        </DialogHeader>
+
+        {loading ? (
+          <div className="flex items-center justify-center gap-3 py-12 text-muted-foreground">
+            <Loader2 className="h-5 w-5 animate-spin text-accent" /> Loading…
+          </div>
+        ) : (
+          <div className="space-y-4">
+            <div>
+              <Label htmlFor="inv-title">Title</Label>
+              <Input id="inv-title" value={form.title} onChange={(e) => set({ title: e.target.value })} />
+            </div>
+            <div>
+              <Label htmlFor="inv-desc">Description</Label>
+              <Textarea id="inv-desc" value={form.description} onChange={(e) => set({ description: e.target.value })} className="min-h-24" />
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <Label>Category</Label>
+                <Select value={form.category} onValueChange={(v) => set({ category: v })}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {CATEGORIES.map((c) => <SelectItem key={c.value} value={c.value}>{c.label}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div>
+                <Label>Status</Label>
+                <Select value={form.status} onValueChange={(v) => set({ status: v })}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {STATUSES.map((s) => <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <Label htmlFor="inv-location">Location</Label>
+                <Input id="inv-location" value={form.location} onChange={(e) => set({ location: e.target.value })} placeholder="City, Country" />
+              </div>
+              <div>
+                <Label htmlFor="inv-patent">Patent status</Label>
+                <Input id="inv-patent" value={form.patent_status} onChange={(e) => set({ patent_status: e.target.value })} placeholder="e.g. US provisional filed" />
+              </div>
+            </div>
+
+            <div>
+              <Label htmlFor="inv-tech">Technical explanation (private — shown only with your permission)</Label>
+              <Textarea id="inv-tech" value={form.technical_details} onChange={(e) => set({ technical_details: e.target.value })} className="min-h-24" placeholder="How it works: the mechanics, electronics, chemistry…" />
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <Label htmlFor="inv-use">Primary use case</Label>
+                <Textarea id="inv-use" value={form.use_case} onChange={(e) => set({ use_case: e.target.value })} className="min-h-16" />
+              </div>
+              <div>
+                <Label htmlFor="inv-ind">Industrial application</Label>
+                <Textarea id="inv-ind" value={form.industrial_application} onChange={(e) => set({ industrial_application: e.target.value })} className="min-h-16" />
+              </div>
+            </div>
+            <div>
+              <Label htmlFor="inv-milestone">Current milestone</Label>
+              <Input id="inv-milestone" value={form.current_milestone} onChange={(e) => set({ current_milestone: e.target.value })} placeholder="e.g. Working prototype v0.3" />
+            </div>
+
+            <div className="rounded-2xl border border-border/60 p-4">
+              <h3 className="mb-3 flex items-center gap-2 text-sm font-semibold"><ImageIcon className="h-4 w-4 text-accent" /> Cover image</h3>
+              {currentCover && form.cover_image_url !== "" && (
+                <div className="relative mb-3 w-fit">
+                  <img src={coverFile ? URL.createObjectURL(coverFile) : currentCover} alt="Cover" className="h-24 w-40 rounded-xl object-cover" />
+                  <button
+                    type="button"
+                    aria-label="Remove cover image"
+                    className="absolute -right-2 -top-2 rounded-full bg-destructive p-1 text-white"
+                    onClick={() => { setCoverFile(null); set({ cover_image_url: "" }); setCurrentCover(null); }}
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </div>
+              )}
+              <Input
+                type="file" accept="image/*"
+                onChange={(e) => {
+                  const f = e.target.files?.[0] ?? null;
+                  setCoverFile(f);
+                  if (f) set({ cover_image_url: null });
+                }}
+              />
+            </div>
+
+            <div className="rounded-2xl border border-border/60 p-4">
+              <h3 className="mb-3 flex items-center gap-2 text-sm font-semibold"><ImageIcon className="h-4 w-4 text-accent" /> Gallery (up to 6)</h3>
+              {form.gallery_urls === null && currentGallery.length > 0 && (
+                <div className="mb-3 flex flex-wrap gap-2">
+                  {currentGallery.map((g, i) => (
+                    <div key={i} className="relative">
+                      <img src={g} alt={`Gallery ${i + 1}`} className="h-16 w-24 rounded-lg object-cover" />
+                    </div>
+                  ))}
+                </div>
+              )}
+              {form.gallery_urls !== null && (
+                <p className="mb-2 text-xs text-muted-foreground">Current gallery will be replaced by the files below.</p>
+              )}
+              <Input
+                type="file" accept="image/*" multiple
+                onChange={(e) => {
+                  const files = Array.from(e.target.files ?? []);
+                  setGalleryFiles(files.slice(0, 6));
+                  if (files.length > 0) set({ gallery_urls: [] });
+                  else set({ gallery_urls: null });
+                }}
+              />
+              {galleryFiles.length > 0 && (
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {galleryFiles.map((f, i) => (
+                    <img key={i} src={URL.createObjectURL(f)} alt={`New ${i + 1}`} className="h-16 w-24 rounded-lg object-cover" />
+                  ))}
+                </div>
+              )}
+              {form.gallery_urls !== null && galleryFiles.length === 0 && (
+                <button type="button" className="mt-2 text-xs text-accent underline" onClick={() => set({ gallery_urls: null })}>
+                  Keep the current gallery instead
+                </button>
+              )}
+            </div>
+
+            <div>
+              <Label htmlFor="inv-video" className="flex items-center gap-2"><FileVideo className="h-4 w-4 text-accent" /> Demo video link (https://…)</Label>
+              <Input id="inv-video" value={form.video_url} onChange={(e) => set({ video_url: e.target.value })} placeholder="https://…mp4 or a video page" />
+            </div>
+
+            <div className="flex justify-end gap-3 pt-2">
+              <Button variant="outline" className="rounded-full" onClick={() => onOpenChange(false)}>Cancel</Button>
+              <Button onClick={save} disabled={saving} className="btn-shine rounded-full bg-gradient-primary">
+                {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
+                Save changes
+              </Button>
+            </div>
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
 
 export default function Profile() {
   const { user } = useAuth();
@@ -23,6 +333,16 @@ export default function Profile() {
   const [profile, setProfile] = useState<Partial<ProfileData>>({});
   const [inventions, setInventions] = useState<Invention[]>([]);
   const [voteCount, setVoteCount] = useState(0);
+  const [editingId, setEditingId] = useState<string | null>(null);
+
+  const reloadInventions = async () => {
+    if (!user) return;
+    try {
+      setInventions(await fetchInventions({ author: user.id }));
+    } catch {
+      /* keep the old list */
+    }
+  };
 
   useEffect(() => {
     if (!user) return;
@@ -91,6 +411,16 @@ export default function Profile() {
       toast.error(err instanceof Error ? err.message : "Could not save your profile.");
     } finally {
       setSaving(false);
+    }
+  };
+
+  const deleteInvention = async (id: string) => {
+    try {
+      await fetchAuth(`/api/inventions-delete?id=${encodeURIComponent(id)}`, { method: "DELETE" });
+      toast.success("Invention deleted.");
+      setInventions((prev) => prev.filter((i) => i.id !== id));
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not delete the invention.");
     }
   };
 
@@ -202,11 +532,46 @@ export default function Profile() {
                     <p className="text-sm text-muted-foreground">No inventions posted yet — share your first idea.</p>
                   ) : (
                     inventions.map((item) => (
-                      <Link key={item.id} to={`/inventions/${item.id}`} className="transition-smooth rounded-[1.5rem] border border-border/60 p-4 hover:border-accent/40 hover:bg-secondary/30">
-                        <p className="gold-text text-xs font-medium uppercase tracking-wider">{(item.category ?? "").replace(/_/g, " ")}</p>
-                        <h3 className="mt-1 font-semibold">{item.title}</h3>
-                        <p className="mt-2 line-clamp-3 text-sm text-muted-foreground">{item.description}</p>
-                      </Link>
+                      <div key={item.id} className="transition-smooth rounded-[1.5rem] border border-border/60 p-4 hover:border-accent/40 hover:bg-secondary/30">
+                        <div className="flex items-start justify-between gap-2">
+                          <Link to={`/inventions/${item.id}`} className="min-w-0 flex-1">
+                            <p className="gold-text text-xs font-medium uppercase tracking-wider">{(item.category ?? "").replace(/_/g, " ")}</p>
+                            <h3 className="mt-1 font-semibold">{item.title}</h3>
+                            <p className="mt-2 line-clamp-3 text-sm text-muted-foreground">{item.description}</p>
+                          </Link>
+                          {item.cover_image_url && (
+                            <img src={item.cover_image_url} alt="" className="h-14 w-20 shrink-0 rounded-lg object-cover" />
+                          )}
+                        </div>
+                        <div className="mt-3 flex items-center gap-2 border-t border-border/40 pt-3">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="rounded-full border-accent/40 text-xs hover:border-accent hover:text-accent"
+                            onClick={() => setEditingId(item.id)}
+                          >
+                            <Pencil className="mr-1.5 h-3 w-3" /> Edit
+                          </Button>
+                          <AlertDialog>
+                            <AlertDialogTrigger asChild>
+                              <Button size="sm" variant="outline" className="rounded-full border-destructive/40 text-xs text-destructive hover:bg-destructive/10">
+                                <Trash2 className="mr-1.5 h-3 w-3" /> Delete
+                              </Button>
+                            </AlertDialogTrigger>
+                            <AlertDialogContent className="glass-strong">
+                              <AlertDialogHeader>
+                                <AlertDialogTitle>Delete "{item.title}"?</AlertDialogTitle>
+                                <AlertDialogDescription>This cannot be undone.</AlertDialogDescription>
+                              </AlertDialogHeader>
+                              <AlertDialogFooter>
+                                <AlertDialogCancel>Cancel</AlertDialogCancel>
+                                <AlertDialogAction onClick={() => deleteInvention(item.id)}>Delete</AlertDialogAction>
+                              </AlertDialogFooter>
+                            </AlertDialogContent>
+                          </AlertDialog>
+                          <Link to={`/inventions/${item.id}`} className="ml-auto text-xs text-muted-foreground hover:text-accent">View page</Link>
+                        </div>
+                      </div>
                     ))
                   )}
                 </div>
@@ -226,6 +591,15 @@ export default function Profile() {
         </div>
       </main>
       <Footer />
+
+      {editingId && (
+        <InventionEditDialog
+          inventionId={editingId}
+          open={!!editingId}
+          onOpenChange={(v) => { if (!v) setEditingId(null); }}
+          onSaved={reloadInventions}
+        />
+      )}
     </div>
   );
 }
