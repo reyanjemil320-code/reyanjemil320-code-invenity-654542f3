@@ -21,11 +21,11 @@ import { useAuth } from "@/hooks/useAuth";
 import { useTheme } from "@/components/theme-provider";
 
 // THE FEATURE DECK - the interaction from the owner's reference video:
-// four full-width rows; the hovered row lights up while the rest dim,
-// and a pinned preview panel swaps to the row's own miniature. Each row
-// links to the space it describes. AI Brainstorm and Spark Arena live in
-// the sideways gallery below (they were duplicated here before, which
-// made the page feel like the same data twice).
+// one card that fills the whole space; the sentences live inside it,
+// and an automatic cycle lights each one while the preview swaps.
+// Each sentence links to the space it describes. AI Brainstorm and
+// Spark Arena live in the sideways gallery below (they were duplicated
+// here before, which made the page feel like the same data twice).
 const features: DeckItem[] = [
   {
     icon: Lightbulb,
@@ -294,9 +294,10 @@ export default function Index() {
       <Marquee />
 
       {/* ================= FEATURES - the reference-video deck =================
-          Four rows in the language of the clip the owner sent: hover one
-          row, the rest dim, the pinned preview swaps. The deck rides a
-          spring, so the content slides instead of stepping. */}
+          One card that fills the entire space: the sentences live inside it
+          above the preview, and the deck runs itself - an automatic cycle
+          lights each sentence and swaps the preview. Pointing at a sentence
+          pauses the show. The card rides a spring, so it glides. */}
       <section className="relative overflow-hidden py-8 md:py-12">
         {/* the golden web inks itself as you scroll the section */}
         <FeatureConstellation className="absolute inset-0" />
