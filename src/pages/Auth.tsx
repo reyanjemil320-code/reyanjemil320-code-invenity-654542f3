@@ -43,7 +43,15 @@ const signUpSchema = z.object({
 });
 
 const signInSchema = z.object({
-  email: z.string().trim().email("Please enter a valid email address").max(255),
+  // A real email address, or the literal controller username `admin`
+  email: z
+    .string()
+    .trim()
+    .max(255)
+    .refine(
+      (v) => z.string().email().safeParse(v).success || v.toLowerCase() === "admin",
+      "Please enter a valid email address",
+    ),
   password: z.string().min(1, "Password is required").max(72),
 });
 
@@ -251,7 +259,7 @@ export default function Auth() {
               <form onSubmit={handleSignIn} className="space-y-4">
                 <div>
                   <Label htmlFor="signin-email">Email</Label>
-                  <Input id="signin-email" type="email" value={email} onChange={(e) => { setEmail(e.target.value); if (errors.email) setErrors({ ...errors, email: "" }); }} className={cn(errors.email && errorClass)} required />
+                  <Input id="signin-email" type="text" inputMode="email" autoComplete="username" value={email} onChange={(e) => { setEmail(e.target.value); if (errors.email) setErrors({ ...errors, email: "" }); }} className={cn(errors.email && errorClass)} placeholder="Email address or admin" required />
                   <FieldError name="email" />
                 </div>
                 <div>
