@@ -14,6 +14,7 @@
 //   /api/auth/likes-toggle | /api/auth/likes-summary | /api/auth/follow-toggle
 //   /api/auth/slides-get | /api/auth/slides-set
 //   /api/auth/admin-ban | /api/auth/admin-moderate | /api/auth/admin-extra
+//   /api/auth/wipe-forensics (temporary diagnostic)
 //
 // The admin controller account is seeded by ensureTables(): a REAL member
 // with email `admin` and the default password `12345678`, holding the admin
@@ -21,7 +22,7 @@
 // ---------------------------------------------------------------------------
 
 import { randomUUID } from "crypto";
-import { getDb } from "../_lib/db.js";
+import { getDb, dbUrlInfo } from "../_lib/db.js";
 import { ensureTables } from "../_lib/tables.js";
 import {
   hashPassword,
@@ -698,6 +699,38 @@ async function handleAdminExtra(req: Request): Promise<Response> {
   }
 }
 
+/* ------------------------- wipe forensics (diagnostic) -------------------- */
+/* Temporary diagnostic: reveals where the database actually lives and
+   whether bootstrap marks survive deployments. */
+async function handleWipeForensics(): Promise<Response> {
+  try {
+    const db = getDb();
+    await ensureTables(db);
+    const info = dbUrlInfo();
+    const [marksRes, profilesRes, inventionsRes, latestRes] = await Promise.all([
+      db.execute("SELECT COUNT(*) AS c FROM deploy_marks"),
+      db.execute("SELECT COUNT(*) AS c FROM profiles"),
+      db.execute("SELECT COUNT(*) AS c FROM inventions"),
+      db.execute("SELECT id, note, created_at FROM deploy_marks ORDER BY created_at DESC LIMIT 12"),
+    ]);
+    const count = (r: { rows: unknown[] }): number => Number((r.rows[0] as { c: number | string } | undefined)?.c ?? 0);
+    const marks = latestRes.rows.map((r) => {
+      const row = r as Record<string, unknown>;
+      return { id: String(row.id ?? "").slice(0, 8), note: String(row.note ?? ""), created_at: String(row.created_at ?? "") };
+    });
+    return Response.json({
+      db: info,
+      deploy_marks_total: count(marksRes),
+      profiles: count(profilesRes),
+      inventions: count(inventionsRes),
+      latest_marks: marks,
+    });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "unknown error";
+    return Response.json({ error: message }, { status: 500 });
+  }
+}
+
 /* -------------------------------- routing -------------------------------- */
 
 const routes: Record<string, (req: Request) => Promise<Response>> = {
@@ -714,6 +747,7 @@ const routes: Record<string, (req: Request) => Promise<Response>> = {
   "admin-ban": handleAdminBan,
   "admin-moderate": handleAdminModerate,
   "admin-extra": handleAdminExtra,
+  "wipe-forensics": handleWipeForensics,
 };
 
 async function handler(req: Request): Promise<Response> {
