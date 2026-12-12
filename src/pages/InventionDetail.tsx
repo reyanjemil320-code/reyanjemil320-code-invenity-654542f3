@@ -1,6 +1,9 @@
 import { useEffect, useState } from "react";
 import { Link, useParams, useNavigate } from "react-router-dom";
-import { ArrowLeft, Lightbulb, Lock, MapPin, Play, Eye, Trash2 } from "lucide-react";
+import {
+  ArrowLeft, BadgeCheck, Hourglass, Lightbulb, Lock, MapPin, MessageSquare,
+  Play, Eye, ShieldQuestion, Trash2,
+} from "lucide-react";
 import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
 import { Badge } from "@/components/ui/badge";
@@ -11,7 +14,9 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
-import { fetchAuth, fetchInvention, type InventionDetail } from "@/lib/api";
+import {
+  fetchAuth, fetchInvention, requestTechExplanation, type InventionDetail,
+} from "@/lib/api";
 import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
 
@@ -42,12 +47,26 @@ export default function InventionDetail() {
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState<InventionDetail | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [techBusy, setTechBusy] = useState(false);
 
   const invention = data?.invention ?? null;
   const owner = data?.author ?? null;
   const related = data?.related ?? [];
+  const techAccess = data?.tech_access ?? { allowed: false, request_status: null, thread_id: null };
   const isOwner = !!user && !!invention && user.id === invention.user_id;
   const canDelete = isOwner || isAdmin;
+  // Admin sees everything, so the permission card only matters for signed-in non-owners.
+  const showPermissionCard = !!user && !isOwner && !isAdmin && !techAccess.allowed;
+
+  const loadDetail = async () => {
+    if (!id) return;
+    try {
+      const res = await fetchInvention(id);
+      setData(res);
+    } catch {
+      setData(null);
+    }
+  };
 
   const deleteInvention = async () => {
     if (!invention || deleting) return;
@@ -62,18 +81,26 @@ export default function InventionDetail() {
     }
   };
 
-  const requestAccess = () => {
-    if (!user) {
-      toast.error("Sign in to request access.");
+  const requestTech = async () => {
+    if (!user || !invention) {
+      toast.error("Sign in to request the technical explanation.");
+      navigate("/auth");
       return;
     }
-    if (owner?.whatsapp) {
-      const num = owner.whatsapp.replace(/[^0-9]/g, "");
-      window.open(`https://wa.me/${num}?text=${encodeURIComponent(`Hi! I'm interested in your invention "${invention?.title}" on Invenity.`)}`, "_blank");
-      return;
+    setTechBusy(true);
+    try {
+      const res = await requestTechExplanation(invention.id);
+      toast.success(
+        res.thread_id
+          ? "Request sent — a private chat with the inventor is open in your Network inbox."
+          : "Request sent — the inventor will review it.",
+      );
+      await loadDetail();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not send the request.");
+    } finally {
+      setTechBusy(false);
     }
-    const subject = encodeURIComponent(`Access request: ${invention?.title}`);
-    window.location.href = `mailto:?subject=${subject}&body=${encodeURIComponent("I'd like to learn more about this invention on Invenity.")}`;
   };
 
   useEffect(() => {
@@ -134,6 +161,8 @@ export default function InventionDetail() {
       </div>
     );
   }
+
+  const showTech = isOwner || isAdmin || techAccess.allowed;
 
   return (
     <div className="flex min-h-screen flex-col bg-background">
@@ -253,11 +282,17 @@ export default function InventionDetail() {
                 </Card>
               )}
 
-              {isOwner ? (
+              {showTech ? (
                 <Card className="card-lift p-6 md:p-8">
                   <div className="flex items-center justify-between gap-3">
                     <h2 className="text-2xl font-bold">Technical overview</h2>
-                    <Badge variant="outline" className="border-success/40 bg-success/10 text-success">Owner view</Badge>
+                    {isOwner ? (
+                      <Badge variant="outline" className="border-success/40 bg-success/10 text-success">Owner view</Badge>
+                    ) : (
+                      <Badge variant="outline" className="border-success/40 bg-success/10 text-success">
+                        <BadgeCheck className="mr-1 h-3 w-3" /> Permission granted
+                      </Badge>
+                    )}
                   </div>
                   <div className="mt-6 grid gap-6 md:grid-cols-2">
                     <div>
@@ -277,6 +312,81 @@ export default function InventionDetail() {
                       <p className="mt-2 leading-relaxed text-muted-foreground">{invention.current_milestone || "No current milestone shared yet."}</p>
                     </div>
                   </div>
+                  {!isOwner && techAccess.thread_id && (
+                    <Button asChild className="btn-shine mt-6 rounded-full bg-gradient-primary">
+                      <Link to={`/network/inbox?chat=${techAccess.thread_id}`} data-cursor="Open the private chat">
+                        <MessageSquare className="mr-2 h-4 w-4" /> Continue in the private chat
+                      </Link>
+                    </Button>
+                  )}
+                </Card>
+              ) : showPermissionCard ? (
+                <Card className="relative overflow-hidden p-8 text-center md:p-10 border-accent/25">
+                  <div className="pointer-events-none absolute inset-0 bg-gradient-gold opacity-[0.05]" />
+                  <div className="relative">
+                    {techAccess.request_status === "pending" ? (
+                      <>
+                        <div className="glow-gold mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-warning/40 bg-warning/10 text-warning">
+                          <Hourglass className="h-6 w-6" />
+                        </div>
+                        <h2 className="text-2xl font-bold">Request sent — waiting on the inventor</h2>
+                        <p className="mx-auto mt-3 max-w-md text-muted-foreground">
+                          {owner?.display_name || "The inventor"} will review your request to see how
+                          {" "}{invention.title} works. Meanwhile, your private chat together is open on The Network.
+                        </p>
+                        <div className="mt-6 flex flex-wrap justify-center gap-3">
+                          {techAccess.thread_id && (
+                            <Button asChild className="btn-shine rounded-full bg-gradient-primary">
+                              <Link to={`/network/inbox?chat=${techAccess.thread_id}`} data-cursor="Open the private chat">
+                                <MessageSquare className="mr-2 h-4 w-4" /> Open the private chat
+                              </Link>
+                            </Button>
+                          )}
+                          <Button variant="outline" className="rounded-full border-accent/40 hover:border-accent hover:text-accent" onClick={() => navigate("/network/inbox")}>
+                            Go to inbox
+                          </Button>
+                        </div>
+                      </>
+                    ) : techAccess.request_status === "denied" ? (
+                      <>
+                        <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-destructive/40 bg-destructive/10 text-destructive">
+                          <Lock className="h-6 w-6" />
+                        </div>
+                        <h2 className="text-2xl font-bold">The inventor declined for now</h2>
+                        <p className="mx-auto mt-3 max-w-md text-muted-foreground">
+                          You can ask again later — or use your private chat to make your case and
+                          ask the questions you care about.
+                        </p>
+                        <div className="mt-6 flex flex-wrap justify-center gap-3">
+                          {techAccess.thread_id && (
+                            <Button asChild variant="outline" className="rounded-full border-accent/40 hover:border-accent hover:text-accent">
+                              <Link to={`/network/inbox?chat=${techAccess.thread_id}`} data-cursor="Open the private chat">
+                                <MessageSquare className="mr-2 h-4 w-4" /> Open the private chat
+                              </Link>
+                            </Button>
+                          )}
+                          <Button className="btn-shine rounded-full bg-gradient-gold text-[hsl(228_60%_6%)]" onClick={requestTech} disabled={techBusy}>
+                            <ShieldQuestion className="mr-2 h-4 w-4" /> Ask again
+                          </Button>
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <div className="glow-gold mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-accent/40 bg-accent/10 text-accent">
+                          <Lock className="h-6 w-6" />
+                        </div>
+                        <h2 className="text-2xl font-bold">Technical details are private</h2>
+                        <p className="mx-auto mt-3 max-w-md text-muted-foreground">
+                          Only the inventor decides who sees how it works. Request permission — if
+                          granted, the full technical explanation unlocks and a private chat opens
+                          between you and the inventor on The Network.
+                        </p>
+                        <Button className="btn-shine mt-6 rounded-full bg-gradient-gold text-[hsl(228_60%_6%)]" onClick={requestTech} disabled={techBusy}>
+                          <Lock className="mr-2 h-4 w-4" /> Request technical explanation
+                        </Button>
+                      </>
+                    )}
+                  </div>
                 </Card>
               ) : (
                 <Card className="relative overflow-hidden p-8 text-center md:p-10 border-accent/25">
@@ -287,10 +397,11 @@ export default function InventionDetail() {
                     </div>
                     <h2 className="text-2xl font-bold">Technical details are private</h2>
                     <p className="mx-auto mt-3 max-w-md text-muted-foreground">
-                      Only the inventor can share how it works, use cases, and industrial applications. Request access from the owner to view full technical info.
+                      Create an account and ask the inventor for permission to see how it works — if
+                      granted, the technical explanation unlocks with a private chat on The Network.
                     </p>
-                    <Button className="btn-shine mt-6 rounded-full bg-gradient-gold text-[hsl(228_60%_6%)]" onClick={requestAccess}>
-                      <Lock className="mr-2 h-4 w-4" /> Request access
+                    <Button asChild className="btn-shine mt-6 rounded-full bg-gradient-gold text-[hsl(228_60%_6%)]">
+                      <Link to="/auth">Sign in to request access</Link>
                     </Button>
                   </div>
                 </Card>
@@ -309,6 +420,11 @@ export default function InventionDetail() {
                   {invention.patent_status && <p>Patent: {invention.patent_status}</p>}
                   <p>Status: {statusLabel[invention.status]?.label ?? invention.status}</p>
                 </div>
+                {!isOwner && (
+                  <Button asChild variant="outline" className="mt-6 w-full rounded-full border-accent/40 hover:border-accent hover:text-accent">
+                    <Link to={`/inventor/${invention.user_id}`}>Visit the inventor's profile</Link>
+                  </Button>
+                )}
               </Card>
 
               <Card className="card-lift p-6">
