@@ -1,23 +1,57 @@
 // ---------------------------------------------------------------------------
-// Auth sub-router: /api/auth/signup | login | logout | me
+// Auth + control sub-router: /api/auth/<name>
 //
-// Why a second file? Vercel built the root optional catch-all
+// Why this file? Vercel built the root optional catch-all
 // (api/[[...path]].ts) as a SINGLE-segment dynamic route, so multi-segment
-// paths like /api/auth/signup never reached it (platform-level 404).
+// paths like /api/auth/login never reached it (platform-level 404).
 // This file gives /api/auth/* its own dynamic segment, which Vercel
-// matches reliably. Handler bodies are identical to the root catch-all.
+// matches reliably.
+//
+// It now carries the whole account + admin-control surface, so the big
+// catch-all stays untouched:
+//   /api/auth/signup | login | logout | me
+//   /api/auth/password-change
+//   /api/auth/likes-toggle | /api/auth/likes-summary | /api/auth/follow-toggle
+//   /api/auth/slides-get | /api/auth/slides-set
+//   /api/auth/admin-ban | /api/auth/admin-moderate | /api/auth/admin-extra
+//
+// The admin controller account is seeded by ensureTables(): a REAL member
+// with email `admin` and the default password `12345678`, holding the admin
+// role. It signs in on the normal sign-in page.
 // ---------------------------------------------------------------------------
 
+import { randomUUID } from "crypto";
 import { getDb } from "../_lib/db.js";
+import { ensureTables } from "../_lib/tables.js";
 import {
   hashPassword,
   verifyPassword,
   hashToken,
+  bearerToken,
   createSession,
   getSessionUser,
 } from "../_lib/auth.js";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const MAX_DATA_URL = 200_000; // ~200KB compressed image data URL
+const SLIDE_IMAGE_MAX = 300_000; // ~300KB data URL per live-preview slide
+const SLIDE_COUNT_MAX = 6;
+
+/* ------------------------------ shared helpers --------------------------- */
+
+function strTrim(v: unknown): string {
+  return typeof v === "string" ? v.trim() : "";
+}
+
+function strOrNull(v: unknown, max: number): string | null {
+  return typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null;
+}
+
+function dataUrlOk(v: unknown, maxBytes: number): boolean {
+  return typeof v === "string" && v.startsWith("data:image/") && v.length <= maxBytes;
+}
+
+/* -------------------------------- auth ------------------------------------ */
 
 async function handleAuthSignup(req: Request): Promise<Response> {
   if (req.method !== "POST") {
@@ -43,6 +77,8 @@ async function handleAuthSignup(req: Request): Promise<Response> {
     }
 
     const db = getDb();
+    // Bootstrap the schema (and the seeded admin controller account)
+    await ensureTables(db);
 
     const existing = await db.execute({
       sql: "SELECT id FROM users WHERE email = ? LIMIT 1",
@@ -98,13 +134,20 @@ async function handleAuthLogin(req: Request): Promise<Response> {
     const password = String(body.password ?? "");
 
     const db = getDb();
+    // Bootstrap the schema (and the seeded admin controller account) so the
+    // email `admin` exists before the first login attempt.
+    await ensureTables(db);
+
     const found = await db.execute({
-      sql: "SELECT id, email, password_hash FROM users WHERE email = ? LIMIT 1",
+      sql: "SELECT id, email, password_hash, banned FROM users WHERE email = ? LIMIT 1",
       args: [email],
     });
-    const row = found.rows[0] as { id: string; email: string; password_hash: string } | undefined;
+    const row = found.rows[0] as { id: string; email: string; password_hash: string; banned: number | null } | undefined;
     if (!row || !verifyPassword(password, row.password_hash)) {
       return Response.json({ error: "Incorrect email or password. Please try again." }, { status: 401 });
+    }
+    if (Number(row.banned ?? 0) === 1) {
+      return Response.json({ error: "This account has been banned by an administrator." }, { status: 403 });
     }
 
     const roles = await db.execute({
@@ -146,6 +189,7 @@ async function handleAuthLogout(req: Request): Promise<Response> {
 async function handleAuthMe(req: Request): Promise<Response> {
   try {
     const db = getDb();
+    await ensureTables(db);
     const user = await getSessionUser(db, req);
     if (!user) return Response.json({ error: "Not signed in" }, { status: 401 });
     return Response.json({ user });
@@ -155,11 +199,521 @@ async function handleAuthMe(req: Request): Promise<Response> {
   }
 }
 
+/* ----------------------------- password change ---------------------------- */
+/* Works for every signed-in member - including the admin controller account
+   (the admin changes the `admin` password right here). The current session
+   survives; every other device is signed out. */
+
+async function handlePasswordChange(req: Request): Promise<Response> {
+  if (req.method !== "POST") {
+    return Response.json({ error: "Method not allowed" }, { status: 405 });
+  }
+  try {
+    const db = getDb();
+    await ensureTables(db);
+
+    const user = await getSessionUser(db, req);
+    if (!user) return Response.json({ error: "Sign in first" }, { status: 401 });
+
+    const body = await req.json().catch(() => null);
+    const currentPassword = String(body?.current_password ?? "");
+    const newPassword = String(body?.new_password ?? "");
+
+    if (newPassword.length < 8 || newPassword.length > 72 || !/[A-Za-z]/.test(newPassword) || !/[0-9]/.test(newPassword)) {
+      return Response.json({ error: "New password must be at least 8 characters with letters and numbers" }, { status: 400 });
+    }
+
+    const found = await db.execute({
+      sql: "SELECT password_hash FROM users WHERE id = ? LIMIT 1",
+      args: [user.id],
+    });
+    const row = found.rows[0] as { password_hash: string } | undefined;
+    if (!row || !verifyPassword(currentPassword, row.password_hash)) {
+      return Response.json({ error: "Current password is incorrect" }, { status: 401 });
+    }
+
+    await db.execute({
+      sql: "UPDATE users SET password_hash = ? WHERE id = ?",
+      args: [hashPassword(newPassword), user.id],
+    });
+
+    // Keep THIS session, sign out every other device
+    const token = bearerToken(req);
+    if (token) {
+      await db.execute({
+        sql: "DELETE FROM sessions WHERE user_id = ? AND token_hash != ?",
+        args: [user.id, hashToken(token)],
+      });
+    }
+
+    return Response.json({ ok: true });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "unknown error";
+    return Response.json({ error: message }, { status: 500 });
+  }
+}
+
+/* ---------------------------------- social -------------------------------- */
+
+async function handleLikesToggle(req: Request): Promise<Response> {
+  if (req.method !== "POST") {
+    return Response.json({ error: "Method not allowed" }, { status: 405 });
+  }
+  try {
+    const db = getDb();
+    await ensureTables(db);
+
+    const user = await getSessionUser(db, req);
+    if (!user) return Response.json({ error: "Sign in to like posts" }, { status: 401 });
+
+    const body = await req.json().catch(() => null);
+    const postId = typeof body?.post_id === "string" ? body.post_id : "";
+    if (!postId) return Response.json({ error: "Missing post id" }, { status: 400 });
+
+    const found = await db.execute({
+      sql: "SELECT id FROM network_posts WHERE id = ? LIMIT 1",
+      args: [postId],
+    });
+    if (found.rows.length === 0) return Response.json({ error: "Post not found" }, { status: 404 });
+
+    const liked = await db.execute({
+      sql: "SELECT id FROM post_likes WHERE user_id = ? AND post_id = ? LIMIT 1",
+      args: [user.id, postId],
+    });
+    if (liked.rows.length > 0) {
+      await db.execute({
+        sql: "DELETE FROM post_likes WHERE user_id = ? AND post_id = ?",
+        args: [user.id, postId],
+      });
+    } else {
+      await db.execute({
+        sql: "INSERT INTO post_likes (user_id, post_id) VALUES (?, ?)",
+        args: [user.id, postId],
+      });
+    }
+
+    const count = await db.execute({
+      sql: "SELECT COUNT(*) AS c FROM post_likes WHERE post_id = ?",
+      args: [postId],
+    });
+    return Response.json({ liked: liked.rows.length === 0, count: Number((count.rows[0] as { c: number }).c) });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "unknown error";
+    return Response.json({ error: message }, { status: 500 });
+  }
+}
+
+/** One call hydrates the feed: like counts for the posts, which of them the
+ *  viewer already liked, and which post authors the viewer already follows. */
+async function handleLikesSummary(req: Request): Promise<Response> {
+  try {
+    const db = getDb();
+    await ensureTables(db);
+
+    const url = new URL(req.url);
+    const postIds = (url.searchParams.get("posts") ?? "").split(",").map((s) => s.trim()).filter(Boolean).slice(0, 120);
+    const authorIds = (url.searchParams.get("authors") ?? "").split(",").map((s) => s.trim()).filter(Boolean).slice(0, 120);
+
+    const likes: Record<string, number> = {};
+    let liked: string[] = [];
+    let following: string[] = [];
+
+    if (postIds.length > 0) {
+      const placeholders = postIds.map(() => "?").join(",");
+      const counts = await db.execute({
+        sql: `SELECT post_id, COUNT(*) AS c FROM post_likes WHERE post_id IN (${placeholders}) GROUP BY post_id`,
+        args: postIds,
+      });
+      for (const r of counts.rows) {
+        const row = r as { post_id: string; c: number };
+        likes[String(row.post_id)] = Number(row.c);
+      }
+    }
+
+    const viewer = await getSessionUser(db, req).catch(() => null);
+    if (viewer) {
+      if (postIds.length > 0) {
+        const placeholders = postIds.map(() => "?").join(",");
+        const mine = await db.execute({
+          sql: `SELECT post_id FROM post_likes WHERE user_id = ? AND post_id IN (${placeholders})`,
+          args: [viewer.id, ...postIds],
+        });
+        liked = mine.rows.map((r) => String((r as { post_id: string }).post_id));
+      }
+      if (authorIds.length > 0) {
+        const placeholders = authorIds.map(() => "?").join(",");
+        const myFollows = await db.execute({
+          sql: `SELECT following_id FROM follows WHERE follower_id = ? AND following_id IN (${placeholders})`,
+          args: [viewer.id, ...authorIds],
+        });
+        following = myFollows.rows.map((r) => String((r as { following_id: string }).following_id));
+      }
+    }
+
+    return Response.json({ likes, liked, following });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "unknown error";
+    return Response.json({ error: message }, { status: 500 });
+  }
+}
+
+async function handleFollowToggle(req: Request): Promise<Response> {
+  if (req.method !== "POST") {
+    return Response.json({ error: "Method not allowed" }, { status: 405 });
+  }
+  try {
+    const db = getDb();
+    await ensureTables(db);
+
+    const user = await getSessionUser(db, req);
+    if (!user) return Response.json({ error: "Sign in to follow inventors" }, { status: 401 });
+
+    const body = await req.json().catch(() => null);
+    const targetId = typeof body?.user_id === "string" ? body.user_id : "";
+    if (!targetId) return Response.json({ error: "Missing user id" }, { status: 400 });
+    if (targetId === user.id) {
+      return Response.json({ error: "You cannot follow yourself" }, { status: 400 });
+    }
+
+    const found = await db.execute({
+      sql: "SELECT id FROM users WHERE id = ? LIMIT 1",
+      args: [targetId],
+    });
+    if (found.rows.length === 0) return Response.json({ error: "Member not found" }, { status: 404 });
+
+    const existing = await db.execute({
+      sql: "SELECT id FROM follows WHERE follower_id = ? AND following_id = ? LIMIT 1",
+      args: [user.id, targetId],
+    });
+    if (existing.rows.length > 0) {
+      await db.execute({
+        sql: "DELETE FROM follows WHERE follower_id = ? AND following_id = ?",
+        args: [user.id, targetId],
+      });
+    } else {
+      await db.execute({
+        sql: "INSERT INTO follows (follower_id, following_id) VALUES (?, ?)",
+        args: [user.id, targetId],
+      });
+    }
+
+    const count = await db.execute({
+      sql: "SELECT COUNT(*) AS c FROM follows WHERE following_id = ?",
+      args: [targetId],
+    });
+    return Response.json({ following: existing.rows.length === 0, followers: Number((count.rows[0] as { c: number }).c) });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "unknown error";
+    return Response.json({ error: message }, { status: 500 });
+  }
+}
+
+/* ------------------------- live-preview slides (admin) -------------------- */
+/* The home-page live preview runs on slides the admin controls: each slide is
+   a real image (data URL) with its sentence printed inside the animation.
+   Stored in site_settings under `deck_slides`; empty array = built-in default. */
+
+async function readSlides(db: ReturnType<typeof getDb>): Promise<unknown[] | null> {
+  const row = await db.execute({
+    sql: "SELECT value FROM site_settings WHERE key = 'deck_slides' LIMIT 1",
+  });
+  const value = (row.rows[0] as { value?: string } | undefined)?.value;
+  if (!value) return null;
+  try {
+    const parsed = JSON.parse(value);
+    return Array.isArray(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+async function handleSlidesGet(): Promise<Response> {
+  try {
+    const db = getDb();
+    await ensureTables(db);
+    const raw = await readSlides(db);
+    if (!raw) return Response.json({ slides: null });
+    const slides = raw
+      .map((s) => {
+        const o = (s ?? {}) as Record<string, unknown>;
+        return {
+          image: typeof o.image === "string" ? o.image : "",
+          title: typeof o.title === "string" ? o.title.slice(0, 80) : "",
+          desc: typeof o.desc === "string" ? o.desc.slice(0, 160) : "",
+          tag: typeof o.tag === "string" ? o.tag.slice(0, 24) : "",
+          to: typeof o.to === "string" && o.to.startsWith("/") ? o.to.slice(0, 120) : "/browse",
+        };
+      })
+      .filter((s) => s.image);
+    return Response.json({ slides: slides.length > 0 ? slides : null });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "unknown error";
+    return Response.json({ error: message }, { status: 500 });
+  }
+}
+
+async function handleSlidesSet(req: Request): Promise<Response> {
+  if (req.method !== "POST") {
+    return Response.json({ error: "Method not allowed" }, { status: 405 });
+  }
+  try {
+    const db = getDb();
+    await ensureTables(db);
+
+    const user = await getSessionUser(db, req);
+    if (!user) return Response.json({ error: "Sign in first" }, { status: 401 });
+    if (!user.isAdmin) return Response.json({ error: "Admins only" }, { status: 403 });
+
+    const body = await req.json().catch(() => null);
+    const input = Array.isArray(body?.slides) ? (body.slides as unknown[]) : null;
+    if (!input) return Response.json({ error: "Invalid slides payload" }, { status: 400 });
+    if (input.length > SLIDE_COUNT_MAX) {
+      return Response.json({ error: `At most ${SLIDE_COUNT_MAX} slides` }, { status: 400 });
+    }
+
+    const slides = input.map((s) => {
+      const o = (s ?? {}) as Record<string, unknown>;
+      return {
+        image: typeof o.image === "string" ? o.image : "",
+        title: strTrim(o.title).slice(0, 80),
+        desc: strTrim(o.desc).slice(0, 160),
+        tag: strTrim(o.tag).slice(0, 24),
+        to: typeof o.to === "string" && o.to.startsWith("/") ? o.to.slice(0, 120) : "/browse",
+      };
+    });
+    for (const s of slides) {
+      if (!dataUrlOk(s.image, SLIDE_IMAGE_MAX)) {
+        return Response.json({ error: "Every slide needs an image under ~300KB (use the compressed picker)" }, { status: 400 });
+      }
+    }
+
+    if (slides.length === 0) {
+      await db.execute({ sql: "DELETE FROM site_settings WHERE key = 'deck_slides'" });
+      return Response.json({ ok: true, slides: null });
+    }
+
+    await db.execute({
+      sql: "INSERT INTO site_settings (key, value) VALUES ('deck_slides', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+      args: [JSON.stringify(slides)],
+    });
+    return Response.json({ ok: true, slides });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "unknown error";
+    return Response.json({ error: message }, { status: 500 });
+  }
+}
+
+/* ------------------------- admin control: ban + moderate ------------------ */
+
+async function handleAdminBan(req: Request): Promise<Response> {
+  if (req.method !== "POST") {
+    return Response.json({ error: "Method not allowed" }, { status: 405 });
+  }
+  try {
+    const db = getDb();
+    await ensureTables(db);
+
+    const user = await getSessionUser(db, req);
+    if (!user) return Response.json({ error: "Sign in first" }, { status: 401 });
+    if (!user.isAdmin) return Response.json({ error: "Admins only" }, { status: 403 });
+
+    const body = await req.json().catch(() => null);
+    const targetId = typeof body?.user_id === "string" ? body.user_id : "";
+    const ban = body?.ban !== false; // default: ban
+    if (!targetId) return Response.json({ error: "Missing user_id" }, { status: 400 });
+    if (targetId === user.id) {
+      return Response.json({ error: "You cannot ban yourself" }, { status: 400 });
+    }
+
+    const found = await db.execute({
+      sql: "SELECT email FROM users WHERE id = ? LIMIT 1",
+      args: [targetId],
+    });
+    const target = found.rows[0] as { email: string } | undefined;
+    if (!target) return Response.json({ error: "Member not found" }, { status: 404 });
+    if (target.email === "admin") {
+      return Response.json({ error: "The controller account cannot be banned" }, { status: 400 });
+    }
+
+    if (ban) {
+      await db.execute({ sql: "UPDATE users SET banned = 1 WHERE id = ?", args: [targetId] });
+      // Kill every session - the member is signed out everywhere immediately
+      await db.execute({ sql: "DELETE FROM sessions WHERE user_id = ?", args: [targetId] });
+    } else {
+      await db.execute({ sql: "UPDATE users SET banned = 0 WHERE id = ?", args: [targetId] });
+    }
+
+    return Response.json({ ok: true, banned: ban });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "unknown error";
+    return Response.json({ error: message }, { status: 500 });
+  }
+}
+
+/* One endpoint for every admin moderation move:
+   - delete an invention or a network post outright
+   - clear the video off an invention, or the photo off a post */
+async function handleAdminModerate(req: Request): Promise<Response> {
+  if (req.method !== "POST") {
+    return Response.json({ error: "Method not allowed" }, { status: 405 });
+  }
+  try {
+    const db = getDb();
+    await ensureTables(db);
+
+    const user = await getSessionUser(db, req);
+    if (!user) return Response.json({ error: "Sign in first" }, { status: 401 });
+    if (!user.isAdmin) return Response.json({ error: "Admins only" }, { status: 403 });
+
+    const body = await req.json().catch(() => null);
+    const type = body?.type === "invention" || body?.type === "post" ? body.type : "";
+    const id = typeof body?.id === "string" ? body.id : "";
+    const action = ["delete", "clear_video"].includes(String(body?.action)) ? String(body.action) : "";
+    if (!type || !id || !action) {
+      return Response.json({ error: "Invalid moderation request" }, { status: 400 });
+    }
+
+    if (type === "invention") {
+      const found = await db.execute({ sql: "SELECT id FROM inventions WHERE id = ? LIMIT 1", args: [id] });
+      if (found.rows.length === 0) return Response.json({ error: "Invention not found" }, { status: 404 });
+      if (action === "delete") {
+        await db.execute({ sql: "DELETE FROM inventions WHERE id = ?", args: [id] });
+        await db.execute({ sql: "DELETE FROM votes WHERE invention_id = ? OR opponent_id = ?", args: [id, id] });
+      } else {
+        // clear_video - remove the video from the invention
+        await db.execute({ sql: "UPDATE inventions SET video_url = NULL WHERE id = ?", args: [id] });
+      }
+    } else {
+      const found = await db.execute({ sql: "SELECT id FROM network_posts WHERE id = ? LIMIT 1", args: [id] });
+      if (found.rows.length === 0) return Response.json({ error: "Post not found" }, { status: 404 });
+      if (action === "delete") {
+        await db.execute({ sql: "DELETE FROM network_posts WHERE id = ?", args: [id] });
+        await db.execute({ sql: "DELETE FROM post_likes WHERE post_id = ?", args: [id] });
+      } else {
+        // clear_video - for posts this means removing the attached photo
+        await db.execute({ sql: "UPDATE network_posts SET image_url = NULL WHERE id = ?", args: [id] });
+      }
+    }
+
+    return Response.json({ ok: true });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "unknown error";
+    return Response.json({ error: message }, { status: 500 });
+  }
+}
+
+/** The full controller view of the site: members (with ban state), inventions
+ *  (with media flags), network posts (with like counts) - one call. */
+async function handleAdminExtra(req: Request): Promise<Response> {
+  try {
+    const db = getDb();
+    await ensureTables(db);
+
+    const user = await getSessionUser(db, req);
+    if (!user) return Response.json({ error: "Sign in first" }, { status: 401 });
+    if (!user.isAdmin) return Response.json({ error: "Admins only" }, { status: 403 });
+
+    const [profilesRes, rolesRes, inventionsRes, postsRes] = await Promise.all([
+      db.execute(`
+        SELECT p.user_id, p.username, p.display_name, p.avatar_url,
+               u.email, u.created_at, u.banned,
+               (SELECT COUNT(*) FROM inventions i WHERE i.user_id = p.user_id) AS invention_count
+        FROM profiles p
+        LEFT JOIN users u ON u.id = p.user_id
+        ORDER BY u.created_at DESC
+        LIMIT 500
+      `),
+      db.execute("SELECT user_id FROM user_roles WHERE role = 'admin'"),
+      db.execute(`
+        SELECT id, user_id, title, category, created_at, video_url, cover_image_url
+        FROM inventions ORDER BY created_at DESC LIMIT 200
+      `),
+      db.execute(`
+        SELECT n.id, n.user_id, n.body, n.image_url, n.created_at,
+               p.display_name AS author_name, p.username AS author_username,
+               (SELECT COUNT(*) FROM post_likes l WHERE l.post_id = n.id) AS like_count
+        FROM network_posts n
+        LEFT JOIN profiles p ON p.user_id = n.user_id
+        ORDER BY n.created_at DESC LIMIT 200
+      `),
+    ]);
+
+    const adminIds = new Set(rolesRes.rows.map((r) => String(r.user_id)));
+    const members = profilesRes.rows.map((r) => {
+      const row = r as Record<string, unknown>;
+      return {
+        user_id: String(row.user_id),
+        username: row.username ? String(row.username) : null,
+        display_name: row.display_name ? String(row.display_name) : null,
+        avatar_url: row.avatar_url ? String(row.avatar_url) : null,
+        email: row.email ? String(row.email) : null,
+        created_at: String(row.created_at ?? ""),
+        invention_count: Number(row.invention_count ?? 0),
+        isAdmin: adminIds.has(String(row.user_id)),
+        banned: Number(row.banned ?? 0) === 1,
+      };
+    });
+
+    const inventions = inventionsRes.rows.map((r) => {
+      const row = r as Record<string, unknown>;
+      return {
+        id: String(row.id),
+        user_id: String(row.user_id),
+        title: String(row.title ?? ""),
+        category: String(row.category ?? "other"),
+        created_at: String(row.created_at ?? ""),
+        has_video: !!row.video_url,
+        has_image: !!row.cover_image_url,
+      };
+    });
+
+    const posts = postsRes.rows.map((r) => {
+      const row = r as Record<string, unknown>;
+      return {
+        id: String(row.id),
+        user_id: String(row.user_id),
+        body: String(row.body ?? "").slice(0, 200),
+        image_url: row.image_url ? String(row.image_url) : null,
+        created_at: String(row.created_at ?? ""),
+        like_count: Number(row.like_count ?? 0),
+        author_name: row.author_name ? String(row.author_name) : null,
+        author_username: row.author_username ? String(row.author_username) : null,
+      };
+    });
+
+    return Response.json({
+      members,
+      inventions,
+      posts,
+      totals: {
+        members: members.length,
+        inventions: inventions.length,
+        admins: adminIds.size,
+        posts: posts.length,
+      },
+    });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "unknown error";
+    return Response.json({ error: message }, { status: 500 });
+  }
+}
+
+/* -------------------------------- routing -------------------------------- */
+
 const routes: Record<string, (req: Request) => Promise<Response>> = {
   signup: handleAuthSignup,
   login: handleAuthLogin,
   logout: handleAuthLogout,
   me: handleAuthMe,
+  "password-change": handlePasswordChange,
+  "likes-toggle": handleLikesToggle,
+  "likes-summary": handleLikesSummary,
+  "follow-toggle": handleFollowToggle,
+  "slides-get": handleSlidesGet,
+  "slides-set": handleSlidesSet,
+  "admin-ban": handleAdminBan,
+  "admin-moderate": handleAdminModerate,
+  "admin-extra": handleAdminExtra,
 };
 
 async function handler(req: Request): Promise<Response> {
