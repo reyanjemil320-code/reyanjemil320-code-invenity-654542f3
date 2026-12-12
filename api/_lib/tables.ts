@@ -131,6 +131,65 @@ async function run(db: Client): Promise<void> {
       /* column already exists */
     }
   }
+
+  // ---------------------------------------------------------------------------
+  // The Network — posts published to the feed. Independent of inventions:
+  // an invention only shows up here when the author explicitly attaches it.
+  // ---------------------------------------------------------------------------
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS network_posts (
+      id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
+      user_id TEXT NOT NULL,
+      body TEXT NOT NULL,
+      image_url TEXT,
+      invention_id TEXT,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    )
+  `);
+
+  // Technical-explanation access: a signed-in member asks the inventor for
+  // permission to see how the invention works. pending | approved | denied.
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS tech_requests (
+      id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
+      invention_id TEXT NOT NULL,
+      requester_id TEXT NOT NULL,
+      inventor_id TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending',
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+      decided_at TEXT,
+      UNIQUE(invention_id, requester_id)
+    )
+  `);
+
+  // Private chat threads: exactly two participants — the inventor and the
+  // member who requested the technical explanation for that invention.
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS chat_threads (
+      id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
+      invention_id TEXT NOT NULL,
+      inventor_id TEXT NOT NULL,
+      requester_id TEXT NOT NULL,
+      last_message_at TEXT,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+      UNIQUE(invention_id, requester_id)
+    )
+  `);
+
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS chat_messages (
+      id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
+      thread_id TEXT NOT NULL,
+      sender_id TEXT NOT NULL,
+      body TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    )
+  `);
+  try {
+    await db.execute("CREATE INDEX IF NOT EXISTS idx_chat_messages_thread ON chat_messages (thread_id, created_at)");
+  } catch {
+    /* index already exists */
+  }
 }
 
 export function ensureTables(db: Client): Promise<void> {
