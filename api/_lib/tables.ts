@@ -1,3 +1,4 @@
+import { randomUUID } from "crypto";
 import type { Client } from "@libsql/client/web";
 import { hashPassword } from "./auth.js";
 
@@ -242,6 +243,21 @@ async function run(db: Client): Promise<void> {
       value TEXT NOT NULL
     )
   `);
+
+  // wipe forensics: one mark row per function-instance bootstrap. If marks
+  // accumulate across deployments the storage is remote and persistent; if
+  // the count stays at ~1 the storage is wiped (or ephemeral) per deployment.
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS deploy_marks (
+      id TEXT PRIMARY KEY,
+      note TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    )
+  `);
+  await db.execute({
+    sql: "INSERT INTO deploy_marks (id, note) VALUES (?, ?)",
+    args: [randomUUID(), "bootstrap"],
+  });
 
   // --------------------------- the admin controller ------------------------
   // Seeded once, idempotent: a real member row with email `admin`, the admin
