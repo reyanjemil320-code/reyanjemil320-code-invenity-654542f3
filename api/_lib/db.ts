@@ -13,3 +13,13 @@ export function getDb(): Client {
   }
   return client;
 }
+
+export function dbUrlInfo(): { kind: string; host: string } {
+  const url = process.env.TURSO_DATABASE_URL ?? "";
+  if (url.startsWith("file:")) return { kind: "file", host: "local-file" };
+  try {
+    return { kind: "remote", host: new URL(url).host };
+  } catch {
+    return { kind: "unknown", host: url.slice(0, 24) };
+  }
+}
