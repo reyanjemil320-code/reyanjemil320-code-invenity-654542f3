@@ -1,12 +1,16 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
+import {
+  Brain, CheckCircle2, CircleDot, Copy, Lightbulb, Loader2, RotateCcw,
+  Sparkles, Wrench,
+} from "lucide-react";
 import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Brain, Sparkles, Construction } from "lucide-react";
-import { useAuth } from "@/hooks/useAuth";
+import { brainstormIdea, type BrainstormConcept } from "@/lib/api";
 import { toast } from "sonner";
 
 const examples = [
@@ -16,19 +20,85 @@ const examples = [
   "I want to create a tool that helps kids learn to code physically",
 ];
 
-export default function AIBrainstorm() {
-  const { user } = useAuth();
-  const navigate = useNavigate();
-  const [input, setInput] = useState("");
+const CATEGORY_LABEL: Record<string, string> = {
+  clean_energy: "Clean Energy",
+  biotech: "BioTech",
+  infrastructure: "Infrastructure",
+  consumer_goods: "Consumer Goods",
+  agriculture: "Agriculture",
+  health_tech: "Health Tech",
+  ai_software: "AI / Software",
+  transportation: "Transportation",
+  other: "Other",
+};
 
-  const trySend = () => {
-    toast.info("AI Brainstorm is being re-connected to the new Turso backend — it will be back very soon.");
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <div className="border-t border-border/40 pt-4">
+      <h3 className="gold-text mb-2 text-xs font-bold uppercase tracking-[0.18em]">{title}</h3>
+      {children}
+    </div>
+  );
+}
+
+export default function AIBrainstorm() {
+  const [input, setInput] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [concept, setConcept] = useState<BrainstormConcept | null>(null);
+
+  const run = async (idea: string) => {
+    if (loading) return;
+    const text = idea.trim();
+    if (text.length < 4) {
+      toast.error("Describe your idea in a few words first.");
+      return;
+    }
+    setLoading(true);
+    try {
+      setConcept(await brainstormIdea(text));
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "The brainstorm engine did not respond.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const copy = async () => {
+    if (!concept) return;
+    const text = [
+      concept.headline,
+      "",
+      `Pitch: ${concept.pitch}`,
+      `Problem: ${concept.problem}`,
+      `Solution: ${concept.solution}`,
+      "",
+      "How it works:",
+      ...concept.how_it_works.map((s, i) => `${i + 1}. ${s}`),
+      "",
+      "Key features:",
+      ...concept.key_features.map((s) => `- ${s}`),
+      "",
+      "Suggested components:",
+      ...concept.components.map((s) => `- ${s}`),
+      "",
+      "Challenges:",
+      ...concept.challenges.map((s) => `- ${s}`),
+      "",
+      "Next steps:",
+      ...concept.next_steps.map((s, i) => `${i + 1}. ${s}`),
+    ].join("\n");
+    try {
+      await navigator.clipboard.writeText(text);
+      toast.success("Concept copied — paste it into your invention draft.");
+    } catch {
+      toast.error("Could not access the clipboard.");
+    }
   };
 
   return (
     <div className="flex min-h-screen flex-col bg-background">
       <Navbar />
-      <main className="relative flex-1 px-4 py-8 md:px-6">
+      <main className="relative flex-1 px-4 py-8 md:px-6 md:py-12">
         <div className="bg-gradient-mesh pointer-events-none absolute inset-0 opacity-40" />
         <div className="relative mx-auto max-w-3xl">
           <Card className="glass-strong animate-rise mb-6 flex items-center gap-3 border-accent/30 p-4">
@@ -49,45 +119,132 @@ export default function AIBrainstorm() {
             </div>
             <h3 className="gradient-text mb-2 text-2xl font-bold md:text-3xl">What do you want to invent?</h3>
             <p className="mx-auto mb-8 max-w-md text-muted-foreground">
-              Describe your idea and the AI will help develop it into a full concept — the assistant is
-              being re-wired after our migration and returns very soon.
+              Describe your idea and the brainstorm engine will shape it into a full concept —
+              problem, solution, how it works, components, and your next steps.
             </p>
 
-            <div className="mx-auto grid max-w-2xl gap-3 md:grid-cols-2">
+            <form
+              onSubmit={(e) => { e.preventDefault(); void run(input); }}
+              className="mx-auto flex max-w-2xl gap-2"
+            >
+              <Input
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                placeholder="Describe your invention idea…"
+                className="h-12 rounded-2xl border-accent/25 bg-card/70 backdrop-blur-md"
+              />
+              <Button type="submit" size="lg" className="rounded-2xl bg-gradient-primary px-6" disabled={loading}>
+                {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+              </Button>
+            </form>
+
+            <div className="mx-auto mt-6 grid max-w-2xl gap-3 md:grid-cols-2">
               {examples.map((ex) => (
-                <Card key={ex} className="card-lift cursor-pointer p-4 text-left" onClick={() => { setInput(ex); trySend(); }}>
+                <Card
+                  key={ex}
+                  className="card-lift cursor-pointer p-4 text-left"
+                  onClick={() => { setInput(ex); void run(ex); }}
+                >
                   <Sparkles className="text-accent mb-2 h-4 w-4" />
                   <p className="text-sm">{ex}</p>
                 </Card>
               ))}
             </div>
-
-            <div className="mt-8 flex items-center justify-center gap-2 text-sm text-muted-foreground">
-              <Construction className="h-4 w-4" />
-              <span>Coming back after the Turso migration</span>
-            </div>
-
-            {!user && (
-              <Button onClick={() => navigate("/auth")} className="btn-shine mt-8 rounded-full bg-gradient-primary">
-                Sign in to be first in line
-              </Button>
-            )}
           </div>
 
-          <form
-            onSubmit={(e) => { e.preventDefault(); trySend(); }}
-            className="animate-rise mt-10 flex gap-2"
-          >
-            <Input
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              placeholder="Describe your invention idea…"
-              className="h-12 rounded-2xl border-accent/25 bg-card/70 backdrop-blur-md"
-            />
-            <Button type="submit" size="lg" className="rounded-2xl bg-gradient-primary px-6">
-              <Sparkles className="h-4 w-4" />
-            </Button>
-          </form>
+          {loading && (
+            <Card className="glass-strong animate-rise mt-10 flex items-center justify-center gap-3 p-10 text-muted-foreground">
+              <Loader2 className="h-5 w-5 animate-spin text-accent" />
+              <span className="text-sm">Shaping your concept — problem, mechanism, components…</span>
+            </Card>
+          )}
+
+          {concept && !loading && (
+            <Card className="glass-strong card-lift animate-rise mt-10 overflow-hidden p-0">
+              <div className="border-b border-border/60 bg-gradient-hero p-6 md:p-8">
+                <div className="flex flex-wrap items-center gap-3">
+                  <Badge variant="outline" className="border-accent/40 text-accent">
+                    {CATEGORY_LABEL[concept.category] ?? concept.category}
+                  </Badge>
+                  <Badge variant="outline" className="border-border/60 text-muted-foreground">Brainstorm draft</Badge>
+                </div>
+                <h2 className="gradient-text mt-3 text-2xl font-bold md:text-3xl">{concept.headline}</h2>
+                <p className="mt-3 leading-relaxed text-muted-foreground">{concept.pitch}</p>
+              </div>
+
+              <div className="space-y-4 p-6 md:p-8">
+                <Section title="The problem">
+                  <p className="leading-relaxed text-muted-foreground">{concept.problem}</p>
+                </Section>
+                <Section title="The solution">
+                  <p className="leading-relaxed text-muted-foreground">{concept.solution}</p>
+                </Section>
+                <Section title="How it works">
+                  <ol className="space-y-2">
+                    {concept.how_it_works.map((s, i) => (
+                      <li key={i} className="flex gap-2 text-sm leading-relaxed text-muted-foreground">
+                        <span className="gold-text font-bold">{i + 1}.</span> {s}
+                      </li>
+                    ))}
+                  </ol>
+                </Section>
+                <Section title="Key features">
+                  <ul className="space-y-2">
+                    {concept.key_features.map((s, i) => (
+                      <li key={i} className="flex gap-2 text-sm leading-relaxed text-muted-foreground">
+                        <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-accent" /> {s}
+                      </li>
+                    ))}
+                  </ul>
+                </Section>
+                <Section title="Suggested components">
+                  <ul className="space-y-1.5">
+                    {concept.components.map((s, i) => (
+                      <li key={i} className="flex gap-2 text-sm text-muted-foreground">
+                        <Wrench className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent/70" /> {s}
+                      </li>
+                    ))}
+                  </ul>
+                </Section>
+                <Section title="Challenges to solve">
+                  <ul className="space-y-1.5">
+                    {concept.challenges.map((s, i) => (
+                      <li key={i} className="flex gap-2 text-sm text-muted-foreground">
+                        <CircleDot className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" /> {s}
+                      </li>
+                    ))}
+                  </ul>
+                </Section>
+                <Section title="Your next steps">
+                  <ol className="space-y-2">
+                    {concept.next_steps.map((s, i) => (
+                      <li key={i} className="flex gap-2 text-sm leading-relaxed text-muted-foreground">
+                        <span className="gold-text font-bold">{i + 1}.</span> {s}
+                      </li>
+                    ))}
+                  </ol>
+                </Section>
+
+                <div className="flex flex-wrap gap-3 border-t border-border/40 pt-5">
+                  <Button onClick={copy} variant="outline" className="rounded-full border-accent/40 hover:border-accent hover:text-accent">
+                    <Copy className="mr-2 h-4 w-4" /> Copy the concept
+                  </Button>
+                  <Button
+                    variant="outline"
+                    className="rounded-full"
+                    onClick={() => { setConcept(null); setInput(""); }}
+                  >
+                    <RotateCcw className="mr-2 h-4 w-4" /> Brainstorm another
+                  </Button>
+                  <Button asChild className="btn-shine rounded-full bg-gradient-primary">
+                    <Link to="/post">
+                      <Lightbulb className="mr-2 h-4 w-4" /> Post an invention
+                    </Link>
+                  </Button>
+                </div>
+              </div>
+            </Card>
+          )}
         </div>
       </main>
       <Footer />
