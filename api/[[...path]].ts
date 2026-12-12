@@ -14,10 +14,14 @@
 //
 //   /api/auth/signup | /api/auth/login | /api/auth/logout | /api/auth/me
 //   /api/stats | /api/health
-//   /api/inventions-list | inventions-get | inventions-create | inventions-delete
+//   /api/inventions-list | inventions-get | inventions-create | inventions-update | inventions-delete
 //   /api/votes-list | /api/votes-create
 //   /api/profiles-get | /api/profiles-update
 //   /api/admin-overview | /api/admin-role
+//   /api/network-list | network-create | network-delete
+//   /api/tech-request-create | tech-requests-list | tech-request-decide
+//   /api/chats-list | chats-messages | chats-send
+//   /api/brainstorm
 // ---------------------------------------------------------------------------
 
 import { randomUUID } from "crypto";
@@ -107,6 +111,17 @@ function strTrim(v: unknown): string {
   return typeof v === "string" ? v.trim() : "";
 }
 
+// The technical explanation is private: only the inventor, an admin, or a
+// member the inventor approved may see how it works. These fields are
+// removed from every public response.
+const TECH_FIELDS = ["technical_details", "use_case", "industrial_application", "current_milestone"] as const;
+
+function stripTechFields<T extends object>(inv: T): T {
+  const copy = { ...inv } as Record<string, unknown>;
+  for (const f of TECH_FIELDS) delete copy[f];
+  return copy as T;
+}
+
 function strOrNull(v: unknown, max: number): string | null {
   return typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null;
 }
@@ -147,7 +162,7 @@ async function handleHealth(): Promise<Response> {
     return Response.json({ ok: true, db: "connected" });
   } catch (err) {
     const message = err instanceof Error ? err.message : "unknown error";
-    return Response.json({ ok: false, error: message }, { status: 500 });
+    return Response.json({ error: message }, { status: 500 });
   }
 }
 
@@ -323,7 +338,8 @@ async function handleInventionsList(req: Request): Promise<Response> {
     args.push(limit);
 
     const result = await db.execute({ sql, args });
-    const inventions = result.rows.map(rowToInventionWithAuthor);
+    // Lists are public — the technical explanation never ships in list responses
+    const inventions = result.rows.map((r) => stripTechFields(rowToInventionWithAuthor(r)));
     return Response.json({ inventions });
   } catch (err) {
     const message = err instanceof Error ? err.message : "unknown error";
@@ -375,12 +391,40 @@ async function handleInventionsGet(req: Request): Promise<Response> {
         }
       : null;
 
-    const related = relatedRes.rows.map(rowToInventionBase);
+    const related = relatedRes.rows.map((r) => stripTechFields(rowToInventionBase(r)));
+
+    // Who is looking? Owner and admin see everything; an approved requester
+    // sees the technical explanation; everyone else gets the public story only.
+    const viewer = await getSessionUser(db, req).catch(() => null);
+    const isOwner = !!viewer && String(row.user_id) === viewer.id;
+    const base = rowToInventionBase(row);
+    const techAccess = {
+      allowed: isOwner || !!viewer?.isAdmin,
+      request_status: null as string | null,
+      thread_id: null as string | null,
+    };
+    if (viewer && !isOwner && !viewer.isAdmin) {
+      const [reqRes, thRes] = await Promise.all([
+        db.execute({
+          sql: "SELECT status FROM tech_requests WHERE invention_id = ? AND requester_id = ? LIMIT 1",
+          args: [id, viewer.id],
+        }),
+        db.execute({
+          sql: "SELECT id FROM chat_threads WHERE invention_id = ? AND requester_id = ? LIMIT 1",
+          args: [id, viewer.id],
+        }),
+      ]);
+      const st = (reqRes.rows[0] as { status?: string } | undefined)?.status ?? null;
+      techAccess.request_status = st;
+      techAccess.allowed = st === "approved";
+      techAccess.thread_id = thRes.rows[0] ? String((thRes.rows[0] as { id: string }).id) : null;
+    }
 
     return Response.json({
-      invention: { ...rowToInventionBase(row), views: Number(row.views ?? 0) + 1 },
+      invention: { ...stripTechFields(base), views: Number(row.views ?? 0) + 1, ...(techAccess.allowed ? { technical_details: base.technical_details, use_case: base.use_case, industrial_application: base.industrial_application, current_milestone: base.current_milestone } : {}) },
       author,
       related,
+      tech_access: techAccess,
     });
   } catch (err) {
     const message = err instanceof Error ? err.message : "unknown error";
@@ -487,6 +531,113 @@ async function handleInventionsDelete(req: Request): Promise<Response> {
 
     await db.execute({ sql: "DELETE FROM inventions WHERE id = ?", args: [id] });
     await db.execute({ sql: "DELETE FROM votes WHERE invention_id = ? OR opponent_id = ?", args: [id, id] });
+
+    return Response.json({ ok: true });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "unknown error";
+    return Response.json({ error: message }, { status: 500 });
+  }
+}
+
+async function handleInventionsUpdate(req: Request): Promise<Response> {
+  if (req.method !== "PUT" && req.method !== "POST") {
+    return Response.json({ error: "Method not allowed" }, { status: 405 });
+  }
+  try {
+    const db = getDb();
+    await ensureTables(db);
+
+    const user = await getSessionUser(db, req);
+    if (!user) return Response.json({ error: "Sign in to edit an invention" }, { status: 401 });
+
+    const body = await req.json().catch(() => null);
+    if (!body) return Response.json({ error: "Invalid request body" }, { status: 400 });
+
+    const id = typeof body.id === "string" ? body.id : "";
+    if (!id) return Response.json({ error: "Missing invention id" }, { status: 400 });
+
+    const found = await db.execute({
+      sql: "SELECT user_id FROM inventions WHERE id = ? LIMIT 1",
+      args: [id],
+    });
+    const row = found.rows[0] as { user_id: string } | undefined;
+    if (!row) return Response.json({ error: "Invention not found" }, { status: 404 });
+    if (row.user_id !== user.id && !user.isAdmin) {
+      return Response.json({ error: "Only the inventor or an admin can edit this" }, { status: 403 });
+    }
+
+    // Partial update: only the provided fields change. An explicit "" clears
+    // an optional field; leaving it out keeps the stored value.
+    const sets: string[] = [];
+    const args: (string | number | null)[] = [];
+
+    if ("title" in body) {
+      const title = strTrim(body.title);
+      if (title.length < 5 || title.length > 120) {
+        return Response.json({ error: "Title must be 5-120 characters" }, { status: 400 });
+      }
+      sets.push("title = ?"); args.push(title);
+    }
+    if ("description" in body) {
+      const description = strTrim(body.description);
+      if (description.length < 30 || description.length > 3000) {
+        return Response.json({ error: "Description must be 30-3000 characters" }, { status: 400 });
+      }
+      sets.push("description = ?"); args.push(description);
+    }
+    if ("category" in body) {
+      const category = strTrim(body.category);
+      if (!CATEGORIES.has(category)) return Response.json({ error: "Invalid category" }, { status: 400 });
+      sets.push("category = ?"); args.push(category);
+    }
+    if ("status" in body) {
+      const status = strTrim(body.status);
+      if (!STATUSES.has(status)) return Response.json({ error: "Invalid status" }, { status: 400 });
+      sets.push("status = ?"); args.push(status);
+    }
+    if ("location" in body) { sets.push("location = ?"); args.push(strOrNull(body.location, 120)); }
+    if ("technical_details" in body) { sets.push("technical_details = ?"); args.push(strOrNull(body.technical_details, 3000)); }
+    if ("use_case" in body) { sets.push("use_case = ?"); args.push(strOrNull(body.use_case, 200)); }
+    if ("industrial_application" in body) { sets.push("industrial_application = ?"); args.push(strOrNull(body.industrial_application, 200)); }
+    if ("patent_status" in body) { sets.push("patent_status = ?"); args.push(strOrNull(body.patent_status, 120)); }
+    if ("current_milestone" in body) { sets.push("current_milestone = ?"); args.push(strOrNull(body.current_milestone, 200)); }
+
+    // Media — images arrive as compressed data URLs, video as an https URL.
+    if ("cover_image_url" in body) {
+      const v = body.cover_image_url;
+      const cover = typeof v === "string" && v !== "" && dataUrlOk(v, MAX_DATA_URL)
+        ? v
+        : (typeof v === "string" && v.startsWith("data:image/") && v.length > MAX_DATA_URL
+          ? null /* too big -> handled below */
+          : null);
+      if (typeof v === "string" && v.startsWith("data:image/") && v.length > MAX_DATA_URL) {
+        return Response.json({ error: "Cover image is too large — try a smaller photo" }, { status: 400 });
+      }
+      sets.push("cover_image_url = ?"); args.push(cover);
+    }
+    if ("video_url" in body) {
+      const v = body.video_url;
+      if (typeof v === "string" && v !== "" && !/^https:\/\//.test(v)) {
+        return Response.json({ error: "Video link must start with https://" }, { status: 400 });
+      }
+      sets.push("video_url = ?"); args.push(typeof v === "string" && v !== "" ? v.trim() : null);
+    }
+    if ("gallery_urls" in body) {
+      const list = Array.isArray(body.gallery_urls)
+        ? (body.gallery_urls as unknown[]).filter((u) => dataUrlOk(u, MAX_DATA_URL)).map(String).slice(0, 6)
+        : [];
+      sets.push("gallery_urls = ?"); args.push(list.length ? JSON.stringify(list) : null);
+    }
+
+    if (sets.length === 0) {
+      return Response.json({ error: "Nothing to update" }, { status: 400 });
+    }
+
+    args.push(id);
+    await db.execute({
+      sql: `UPDATE inventions SET ${sets.join(", ")} WHERE id = ?`,
+      args,
+    });
 
     return Response.json({ ok: true });
   } catch (err) {
@@ -784,6 +935,584 @@ async function handleAdminRole(req: Request): Promise<Response> {
   }
 }
 
+/* ------------------------------- the network ------------------------------ */
+/* Posts published to The Network. Inventions never appear here on their own —
+   they only show up when a member explicitly attaches one to their post. */
+
+function rowToNetworkPost(row: Record<string, unknown>) {
+  return {
+    id: String(row.id),
+    user_id: String(row.user_id),
+    body: String(row.body ?? ""),
+    image_url: row.image_url ? String(row.image_url) : null,
+    invention_id: row.invention_id ? String(row.invention_id) : null,
+    created_at: String(row.created_at ?? ""),
+    author: {
+      display_name: row.author_name ? String(row.author_name) : null,
+      username: row.author_username ? String(row.author_username) : null,
+      avatar_url: row.author_avatar ? String(row.author_avatar) : null,
+    },
+    invention: row.invention_title
+      ? {
+          id: String(row.invention_id),
+          title: String(row.invention_title),
+          cover_image_url: row.invention_cover ? String(row.invention_cover) : null,
+          category: String(row.invention_category ?? "other"),
+        }
+      : null,
+  };
+}
+
+async function handleNetworkList(req: Request): Promise<Response> {
+  try {
+    const db = getDb();
+    await ensureTables(db);
+
+    const url = new URL(req.url);
+    const limit = Math.min(Math.max(parseInt(url.searchParams.get("limit") ?? "50", 10) || 50, 1), 100);
+    const author = url.searchParams.get("author");
+
+    const result = await db.execute({
+      sql: `SELECT n.*, p.display_name AS author_name, p.username AS author_username,
+                   p.avatar_url AS author_avatar,
+                   i.title AS invention_title, i.cover_image_url AS invention_cover,
+                   i.category AS invention_category
+            FROM network_posts n
+            LEFT JOIN profiles p ON p.user_id = n.user_id
+            LEFT JOIN inventions i ON i.id = n.invention_id
+            ${author ? "WHERE n.user_id = ?" : ""}
+            ORDER BY n.created_at DESC LIMIT ?`,
+      args: author ? [author, limit] : [limit],
+    });
+
+    return Response.json({ posts: result.rows.map((r) => rowToNetworkPost(r as Record<string, unknown>)) });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "unknown error";
+    return Response.json({ error: message }, { status: 500 });
+  }
+}
+
+async function handleNetworkCreate(req: Request): Promise<Response> {
+  if (req.method !== "POST") {
+    return Response.json({ error: "Method not allowed" }, { status: 405 });
+  }
+  try {
+    const db = getDb();
+    await ensureTables(db);
+
+    const user = await getSessionUser(db, req);
+    if (!user) return Response.json({ error: "Sign in to post to The Network" }, { status: 401 });
+
+    const body = await req.json().catch(() => null);
+    if (!body) return Response.json({ error: "Invalid request body" }, { status: 400 });
+
+    const text = strTrim(body.body);
+    if (text.length < 2 || text.length > 1500) {
+      return Response.json({ error: "Post must be 2-1500 characters" }, { status: 400 });
+    }
+
+    const image = dataUrlOk(body.image_url, MAX_DATA_URL) ? String(body.image_url) : null;
+    if (typeof body.image_url === "string" && body.image_url.startsWith("data:image/") && body.image_url.length > MAX_DATA_URL) {
+      return Response.json({ error: "Photo is too large — try a smaller image" }, { status: 400 });
+    }
+
+    let inventionId: string | null = null;
+    if (typeof body.invention_id === "string" && body.invention_id) {
+      const found = await db.execute({
+        sql: "SELECT id FROM inventions WHERE id = ? LIMIT 1",
+        args: [body.invention_id],
+      });
+      if (found.rows.length === 0) return Response.json({ error: "Attached invention not found" }, { status: 404 });
+      inventionId = body.invention_id;
+    }
+
+    const inserted = await db.execute({
+      sql: "INSERT INTO network_posts (user_id, body, image_url, invention_id) VALUES (?, ?, ?, ?) RETURNING id",
+      args: [user.id, text, image, inventionId],
+    });
+    const id = String((inserted.rows[0] as { id: string }).id);
+    return Response.json({ id }, { status: 201 });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "unknown error";
+    return Response.json({ error: message }, { status: 500 });
+  }
+}
+
+async function handleNetworkDelete(req: Request): Promise<Response> {
+  if (req.method !== "DELETE") {
+    return Response.json({ error: "Method not allowed" }, { status: 405 });
+  }
+  try {
+    const db = getDb();
+    await ensureTables(db);
+
+    const user = await getSessionUser(db, req);
+    if (!user) return Response.json({ error: "Sign in first" }, { status: 401 });
+
+    const url = new URL(req.url);
+    const id = url.searchParams.get("id");
+    if (!id) return Response.json({ error: "Missing post id" }, { status: 400 });
+
+    const found = await db.execute({
+      sql: "SELECT user_id FROM network_posts WHERE id = ? LIMIT 1",
+      args: [id],
+    });
+    const row = found.rows[0] as { user_id: string } | undefined;
+    if (!row) return Response.json({ error: "Post not found" }, { status: 404 });
+    if (row.user_id !== user.id && !user.isAdmin) {
+      return Response.json({ error: "Only the author or an admin can delete this post" }, { status: 403 });
+    }
+
+    await db.execute({ sql: "DELETE FROM network_posts WHERE id = ?", args: [id] });
+    return Response.json({ ok: true });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "unknown error";
+    return Response.json({ error: message }, { status: 500 });
+  }
+}
+
+/* --------------------- technical explanation permissions ------------------ */
+/* The technical explanation is private. A signed-in member asks the inventor
+   for permission; the request also opens a private two-person chat on
+   The Network so they can talk about how it works. */
+
+async function handleTechRequestCreate(req: Request): Promise<Response> {
+  if (req.method !== "POST") {
+    return Response.json({ error: "Method not allowed" }, { status: 405 });
+  }
+  try {
+    const db = getDb();
+    await ensureTables(db);
+
+    const user = await getSessionUser(db, req);
+    if (!user) return Response.json({ error: "Sign in to ask the inventor for permission" }, { status: 401 });
+
+    const body = await req.json().catch(() => null);
+    const inventionId = typeof body?.invention_id === "string" ? body.invention_id : "";
+    if (!inventionId) return Response.json({ error: "Missing invention id" }, { status: 400 });
+
+    const found = await db.execute({
+      sql: "SELECT user_id FROM inventions WHERE id = ? LIMIT 1",
+      args: [inventionId],
+    });
+    const row = found.rows[0] as { user_id: string } | undefined;
+    if (!row) return Response.json({ error: "Invention not found" }, { status: 404 });
+    if (row.user_id === user.id) {
+      return Response.json({ error: "This is your own invention — you already see everything" }, { status: 400 });
+    }
+
+    // (Re)open the request — a denied request can be asked again later.
+    await db.execute({
+      sql: `INSERT INTO tech_requests (invention_id, requester_id, inventor_id, status)
+            VALUES (?, ?, ?, 'pending')
+            ON CONFLICT(invention_id, requester_id)
+            DO UPDATE SET status = 'pending', decided_at = NULL, inventor_id = excluded.inventor_id`,
+      args: [inventionId, user.id, row.user_id],
+    });
+
+    // The private chat between the requester and the inventor for this invention.
+    await db.execute({
+      sql: `INSERT INTO chat_threads (invention_id, inventor_id, requester_id)
+            VALUES (?, ?, ?)
+            ON CONFLICT(invention_id, requester_id) DO NOTHING`,
+      args: [inventionId, row.user_id, user.id],
+    });
+
+    const thread = await db.execute({
+      sql: "SELECT id FROM chat_threads WHERE invention_id = ? AND requester_id = ? LIMIT 1",
+      args: [inventionId, user.id],
+    });
+    const threadId = thread.rows[0] ? String((thread.rows[0] as { id: string }).id) : null;
+
+    return Response.json({ ok: true, status: "pending", thread_id: threadId }, { status: 201 });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "unknown error";
+    return Response.json({ error: message }, { status: 500 });
+  }
+}
+
+async function handleTechRequestsList(req: Request): Promise<Response> {
+  try {
+    const db = getDb();
+    await ensureTables(db);
+
+    const user = await getSessionUser(db, req);
+    if (!user) return Response.json({ error: "Sign in first" }, { status: 401 });
+
+    const incoming = await db.execute({
+      sql: `SELECT r.*, p.display_name AS requester_name, p.username AS requester_username,
+                   p.avatar_url AS requester_avatar,
+                   i.title AS invention_title, i.cover_image_url AS invention_cover
+            FROM tech_requests r
+            LEFT JOIN profiles p ON p.user_id = r.requester_id
+            LEFT JOIN inventions i ON i.id = r.invention_id
+            WHERE r.inventor_id = ?
+            ORDER BY CASE r.status WHEN 'pending' THEN 0 ELSE 1 END, r.created_at DESC
+            LIMIT 100`,
+      args: [user.id],
+    });
+
+    const outgoing = await db.execute({
+      sql: `SELECT r.*, i.title AS invention_title, i.cover_image_url AS invention_cover,
+                   p.display_name AS inventor_name, p.username AS inventor_username
+            FROM tech_requests r
+            LEFT JOIN inventions i ON i.id = r.invention_id
+            LEFT JOIN profiles p ON p.user_id = r.inventor_id
+            WHERE r.requester_id = ?
+            ORDER BY r.created_at DESC
+            LIMIT 100`,
+      args: [user.id],
+    });
+
+    const mapIncoming = (row: Record<string, unknown>) => ({
+      id: String(row.id),
+      invention_id: String(row.invention_id),
+      invention_title: row.invention_title ? String(row.invention_title) : "Invention",
+      invention_cover: row.invention_cover ? String(row.invention_cover) : null,
+      requester_id: String(row.requester_id),
+      requester_name: row.requester_name ? String(row.requester_name) : "Member",
+      requester_username: row.requester_username ? String(row.requester_username) : null,
+      requester_avatar: row.requester_avatar ? String(row.requester_avatar) : null,
+      status: String(row.status ?? "pending"),
+      created_at: String(row.created_at ?? ""),
+    });
+    const mapOutgoing = (row: Record<string, unknown>) => ({
+      id: String(row.id),
+      invention_id: String(row.invention_id),
+      invention_title: row.invention_title ? String(row.invention_title) : "Invention",
+      invention_cover: row.invention_cover ? String(row.invention_cover) : null,
+      inventor_name: row.inventor_name ? String(row.inventor_name) : "Inventor",
+      inventor_username: row.inventor_username ? String(row.inventor_username) : null,
+      status: String(row.status ?? "pending"),
+      created_at: String(row.created_at ?? ""),
+    });
+
+    return Response.json({
+      incoming: incoming.rows.map((r) => mapIncoming(r as Record<string, unknown>)),
+      outgoing: outgoing.rows.map((r) => mapOutgoing(r as Record<string, unknown>)),
+    });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "unknown error";
+    return Response.json({ error: message }, { status: 500 });
+  }
+}
+
+async function handleTechRequestDecide(req: Request): Promise<Response> {
+  if (req.method !== "POST") {
+    return Response.json({ error: "Method not allowed" }, { status: 405 });
+  }
+  try {
+    const db = getDb();
+    await ensureTables(db);
+
+    const user = await getSessionUser(db, req);
+    if (!user) return Response.json({ error: "Sign in first" }, { status: 401 });
+
+    const body = await req.json().catch(() => null);
+    const requestId = typeof body?.request_id === "string" ? body.request_id : "";
+    const approve = body?.approve === true;
+    if (!requestId) return Response.json({ error: "Missing request id" }, { status: 400 });
+
+    const found = await db.execute({
+      sql: "SELECT inventor_id, status FROM tech_requests WHERE id = ? LIMIT 1",
+      args: [requestId],
+    });
+    const row = found.rows[0] as { inventor_id: string; status: string } | undefined;
+    if (!row) return Response.json({ error: "Request not found" }, { status: 404 });
+    if (row.inventor_id !== user.id && !user.isAdmin) {
+      return Response.json({ error: "Only the inventor can decide on this request" }, { status: 403 });
+    }
+
+    await db.execute({
+      sql: "UPDATE tech_requests SET status = ?, decided_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?",
+      args: [approve ? "approved" : "denied", requestId],
+    });
+
+    return Response.json({ ok: true, status: approve ? "approved" : "denied" });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "unknown error";
+    return Response.json({ error: message }, { status: 500 });
+  }
+}
+
+/* --------------------------- private chat (2 people) ---------------------- */
+
+async function handleChatsList(req: Request): Promise<Response> {
+  try {
+    const db = getDb();
+    await ensureTables(db);
+
+    const user = await getSessionUser(db, req);
+    if (!user) return Response.json({ error: "Sign in first" }, { status: 401 });
+
+    const result = await db.execute({
+      sql: `SELECT t.*,
+                   i.title AS invention_title, i.cover_image_url AS invention_cover,
+                   ip.display_name AS inventor_name, ip.username AS inventor_username, ip.avatar_url AS inventor_avatar,
+                   rp.display_name AS requester_name, rp.username AS requester_username, rp.avatar_url AS requester_avatar,
+                   (SELECT body FROM chat_messages m WHERE m.thread_id = t.id ORDER BY m.created_at DESC LIMIT 1) AS last_body,
+                   (SELECT sender_id FROM chat_messages m WHERE m.thread_id = t.id ORDER BY m.created_at DESC LIMIT 1) AS last_sender,
+                   (SELECT COUNT(*) FROM chat_messages m WHERE m.thread_id = t.id) AS message_count
+            FROM chat_threads t
+            LEFT JOIN inventions i ON i.id = t.invention_id
+            LEFT JOIN profiles ip ON ip.user_id = t.inventor_id
+            LEFT JOIN profiles rp ON rp.user_id = t.requester_id
+            WHERE t.inventor_id = ? OR t.requester_id = ?
+            ORDER BY COALESCE(t.last_message_at, t.created_at) DESC
+            LIMIT 100`,
+      args: [user.id, user.id],
+    });
+
+    const threads = result.rows.map((r) => {
+      const row = r as Record<string, unknown>;
+      const amInventor = String(row.inventor_id) === user.id;
+      const otherName = amInventor
+        ? (row.requester_name ? String(row.requester_name) : "Member")
+        : (row.inventor_name ? String(row.inventor_name) : "Inventor");
+      const otherUsername = amInventor
+        ? (row.requester_username ? String(row.requester_username) : null)
+        : (row.inventor_username ? String(row.inventor_username) : null);
+      const otherAvatar = amInventor
+        ? (row.requester_avatar ? String(row.requester_avatar) : null)
+        : (row.inventor_avatar ? String(row.inventor_avatar) : null);
+      return {
+        id: String(row.id),
+        invention_id: String(row.invention_id),
+        invention_title: row.invention_title ? String(row.invention_title) : "Invention",
+        invention_cover: row.invention_cover ? String(row.invention_cover) : null,
+        other_name: otherName,
+        other_username: otherUsername,
+        other_avatar: otherAvatar,
+        am_inventor: amInventor,
+        last_body: row.last_body ? String(row.last_body) : null,
+        last_sender_id: row.last_sender ? String(row.last_sender) : null,
+        message_count: Number(row.message_count ?? 0),
+        last_message_at: row.last_message_at ? String(row.last_message_at) : null,
+        created_at: String(row.created_at ?? ""),
+      };
+    });
+
+    return Response.json({ threads });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "unknown error";
+    return Response.json({ error: message }, { status: 500 });
+  }
+}
+
+async function handleChatsMessages(req: Request): Promise<Response> {
+  try {
+    const db = getDb();
+    await ensureTables(db);
+
+    const user = await getSessionUser(db, req);
+    if (!user) return Response.json({ error: "Sign in first" }, { status: 401 });
+
+    const url = new URL(req.url);
+    const threadId = url.searchParams.get("thread_id");
+    if (!threadId) return Response.json({ error: "Missing thread id" }, { status: 400 });
+
+    const found = await db.execute({
+      sql: "SELECT inventor_id, requester_id FROM chat_threads WHERE id = ? LIMIT 1",
+      args: [threadId],
+    });
+    const thread = found.rows[0] as { inventor_id: string; requester_id: string } | undefined;
+    if (!thread) return Response.json({ error: "Conversation not found" }, { status: 404 });
+    if (thread.inventor_id !== user.id && thread.requester_id !== user.id) {
+      return Response.json({ error: "This conversation is private" }, { status: 403 });
+    }
+
+    const result = await db.execute({
+      sql: `SELECT m.*, p.display_name AS sender_name
+            FROM chat_messages m
+            LEFT JOIN profiles p ON p.user_id = m.sender_id
+            WHERE m.thread_id = ?
+            ORDER BY m.created_at ASC
+            LIMIT 300`,
+      args: [threadId],
+    });
+
+    const messages = result.rows.map((r) => {
+      const row = r as Record<string, unknown>;
+      return {
+        id: String(row.id),
+        sender_id: String(row.sender_id),
+        sender_name: row.sender_name ? String(row.sender_name) : null,
+        body: String(row.body ?? ""),
+        created_at: String(row.created_at ?? ""),
+        mine: String(row.sender_id) === user.id,
+      };
+    });
+
+    return Response.json({ messages });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "unknown error";
+    return Response.json({ error: message }, { status: 500 });
+  }
+}
+
+async function handleChatsSend(req: Request): Promise<Response> {
+  if (req.method !== "POST") {
+    return Response.json({ error: "Method not allowed" }, { status: 405 });
+  }
+  try {
+    const db = getDb();
+    await ensureTables(db);
+
+    const user = await getSessionUser(db, req);
+    if (!user) return Response.json({ error: "Sign in first" }, { status: 401 });
+
+    const body = await req.json().catch(() => null);
+    const threadId = typeof body?.thread_id === "string" ? body.thread_id : "";
+    const text = strTrim(body?.body);
+    if (!threadId) return Response.json({ error: "Missing thread id" }, { status: 400 });
+    if (text.length < 1 || text.length > 2000) {
+      return Response.json({ error: "Message must be 1-2000 characters" }, { status: 400 });
+    }
+
+    const found = await db.execute({
+      sql: "SELECT inventor_id, requester_id FROM chat_threads WHERE id = ? LIMIT 1",
+      args: [threadId],
+    });
+    const thread = found.rows[0] as { inventor_id: string; requester_id: string } | undefined;
+    if (!thread) return Response.json({ error: "Conversation not found" }, { status: 404 });
+    if (thread.inventor_id !== user.id && thread.requester_id !== user.id) {
+      return Response.json({ error: "This conversation is private" }, { status: 403 });
+    }
+
+    const inserted = await db.execute({
+      sql: "INSERT INTO chat_messages (thread_id, sender_id, body) VALUES (?, ?, ?) RETURNING id, created_at",
+      args: [threadId, user.id, text],
+    });
+    const msgRow = inserted.rows[0] as { id: string; created_at: string };
+
+    await db.execute({
+      sql: "UPDATE chat_threads SET last_message_at = ? WHERE id = ?",
+      args: [msgRow.created_at, threadId],
+    });
+
+    return Response.json({ id: msgRow.id, created_at: msgRow.created_at }, { status: 201 });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "unknown error";
+    return Response.json({ error: message }, { status: 500 });
+  }
+}
+
+/* ------------------------------- AI brainstorm ---------------------------- */
+
+const STOPWORDS = new Set([
+  "a", "an", "the", "and", "or", "but", "for", "with", "that", "this", "these", "those",
+  "i", "want", "to", "in", "on", "of", "is", "are", "was", "were", "be", "been", "it",
+  "my", "me", "we", "our", "you", "your", "have", "has", "had", "can", "could", "should",
+  "would", "will", "idea", "device", "tool", "thing", "something", "invent", "invention",
+  "make", "build", "create", "help", "helps", "like", "about", "thinking", "into", "from",
+]);
+
+const CATEGORY_HINTS: [string, string[]][] = [
+  ["clean_energy", ["solar", "energy", "battery", "power", "wind", "electric", "charging", "grid", "fuel"]],
+  ["biotech", ["bio", "dna", "gene", "medical", "plant", "soil", "lab", "enzyme", "cell"]],
+  ["health_tech", ["health", "patient", "medicine", "medication", "elderly", "doctor", "therapy", "fitness", "sleep", "care"]],
+  ["ai_software", ["ai", "app", "software", "algorithm", "machine", "learning", "data", "robot", "automation", "code"]],
+  ["agriculture", ["farm", "crop", "agriculture", "harvest", "irrigation", "livestock", "greenhouse", "seed"]],
+  ["transportation", ["car", "vehicle", "drone", "traffic", "transport", "delivery", "logistics", "bike"]],
+  ["infrastructure", ["bridge", "building", "construction", "city", "water", "road", "sensor", "network", "housing"]],
+  ["consumer_goods", ["kitchen", "home", "packaging", "clothing", "wearable", "toy", "furniture", "gadget", "kids"]],
+];
+
+function pickCategory(text: string): string {
+  const lower = text.toLowerCase();
+  let best = "other";
+  let bestScore = 0;
+  for (const [cat, words] of CATEGORY_HINTS) {
+    let score = 0;
+    for (const w of words) if (lower.includes(w)) score++;
+    if (score > bestScore) { bestScore = score; best = cat; }
+  }
+  return best;
+}
+
+function keywordsOf(text: string, max = 8): string[] {
+  const words = text.toLowerCase().replace(/[^a-z0-9\s-]/g, " ").split(/\s+/);
+  const seen: string[] = [];
+  for (const w of words) {
+    if (w.length < 3 || STOPWORDS.has(w) || seen.includes(w)) continue;
+    seen.push(w);
+    if (seen.length >= max) break;
+  }
+  return seen;
+}
+
+function cap(s: string): string {
+  return s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
+}
+
+async function handleBrainstorm(req: Request): Promise<Response> {
+  if (req.method !== "POST") {
+    return Response.json({ error: "Method not allowed" }, { status: 405 });
+  }
+  try {
+    const body = await req.json().catch(() => null);
+    const idea = strTrim(body?.idea);
+    if (idea.length < 4 || idea.length > 600) {
+      return Response.json({ error: "Describe your idea in 4-600 characters" }, { status: 400 });
+    }
+
+    const kws = keywordsOf(idea);
+    const subject = kws.slice(0, 3).join(" ") || "your idea";
+    const focus = kws[0] ? cap(kws[0]) : "the idea";
+    const second = kws[1] ? cap(kws[1]) : null;
+    const category = pickCategory(idea);
+
+    const concept = {
+      headline: `Smart ${focus}${second ? ` + ${second}` : ""} system`,
+      category,
+      pitch: `A ${category === "other" ? "practical" : category.replace(/_/g, " ")} invention that uses ${kws.slice(0, 2).join(" and ") || "smart sensing"} to make ${subject} simpler, safer and cheaper for everyday people.`,
+      problem: `Today, ${subject} still depends on manual attention and guesswork. People lose time, money or safety because existing solutions are either too expensive, too complex, or built for institutions instead of real users.`,
+      solution: `A focused device-plus-service built around ${subject}: sense the situation, decide with simple on-board intelligence, and act automatically — while keeping every step visible to the owner in one clear app view.`,
+      how_it_works: [
+        `Sense: compact sensors watch the ${kws[0] ?? "key"} condition continuously (${kws.slice(0, 3).join(", ") || "environment, usage, context"}).`,
+        `Decide: a small rules engine + pattern memory compares the readings with healthy baselines and spots the moment attention is needed.`,
+        `Act: the device responds on its own — adjust, alert, or lock — and logs what it did, so the user always stays in control.`,
+        `Learn: every interaction feeds back into the baseline, so the system gets more personal and more accurate each week.`,
+      ],
+      key_features: [
+        `Automatic ${kws[0] ?? "condition"} monitoring with zero setup`,
+        `Instant alerts before small problems become expensive ones`,
+        `Simple companion view — one screen, plain language, no training`,
+        `Works offline; syncs when a connection is available`,
+        `Open accessory mount so the community can extend it`,
+      ],
+      components: [
+        "Microcontroller (ESP32-class) with low-power sleep",
+        `Sensor set matched to ${kws[0] ?? "the target"} condition`,
+        "Small actuator or relay for automatic response",
+        "BLE / Wi-Fi module for the companion view",
+        "Rechargeable cell with months of runtime",
+      ],
+      challenges: [
+        `Keeping sensor accuracy honest across real-world ${kws[0] ?? "conditions"} — calibrate against a trusted reference.`,
+        "Power budget: aggressive sleep scheduling beats a bigger battery.",
+        "Trust: users must be able to see why the device acted, not just that it acted.",
+      ],
+      next_steps: [
+        "Write the one-sentence promise of the product and test it on five people.",
+        "Prototype the sensing loop alone — prove the detection before adding features.",
+        "Log a week of real readings; use the log to tune the alert thresholds.",
+        "Post the prototype on Invenity and invite feedback from the network.",
+      ],
+      questions: [
+        `Who exactly hits this problem weekly — and what do they do today instead?`,
+        `What moment of failure is most painful: missing the event, acting too late, or the cost of attention?`,
+        `Would users pay for the hardware once, a subscription, or both — and why?`,
+      ],
+    };
+
+    return Response.json({ concept });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "unknown error";
+    return Response.json({ error: message }, { status: 500 });
+  }
+}
+
 /* -------------------------------- routing -------------------------------- */
 
 const routes: Record<string, (req: Request) => Promise<Response>> = {
@@ -796,6 +1525,7 @@ const routes: Record<string, (req: Request) => Promise<Response>> = {
   "inventions-list": handleInventionsList,
   "inventions-get": handleInventionsGet,
   "inventions-create": handleInventionsCreate,
+  "inventions-update": handleInventionsUpdate,
   "inventions-delete": handleInventionsDelete,
   "votes-list": handleVotesList,
   "votes-create": handleVotesCreate,
@@ -803,6 +1533,16 @@ const routes: Record<string, (req: Request) => Promise<Response>> = {
   "profiles-update": handleProfilesUpdate,
   "admin-overview": handleAdminOverview,
   "admin-role": handleAdminRole,
+  "network-list": handleNetworkList,
+  "network-create": handleNetworkCreate,
+  "network-delete": handleNetworkDelete,
+  "tech-request-create": handleTechRequestCreate,
+  "tech-requests-list": handleTechRequestsList,
+  "tech-request-decide": handleTechRequestDecide,
+  "chats-list": handleChatsList,
+  "chats-messages": handleChatsMessages,
+  "chats-send": handleChatsSend,
+  brainstorm: handleBrainstorm,
 };
 
 async function handler(req: Request): Promise<Response> {
