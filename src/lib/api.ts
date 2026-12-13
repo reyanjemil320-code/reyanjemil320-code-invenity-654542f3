@@ -171,7 +171,16 @@ export interface AdminOverview {
     has_image: boolean;
   }[];
   posts: AdminPost[];
-  totals: { members: number; inventions: number; admins: number; posts: number };
+  spark_posts: {
+    id: string;
+    user_id: string;
+    title: string;
+    video_url: string;
+    created_at: string;
+    author_name: string | null;
+    author_username: string | null;
+  }[];
+  totals: { members: number; inventions: number; admins: number; posts: number; spark_posts: number };
 }
 
 /* ---------- Typed endpoint helpers ---------- */
@@ -425,7 +434,7 @@ export async function adminBan(userId: string, ban: boolean): Promise<{ banned: 
 }
 
 export async function adminModerate(input: {
-  type: "invention" | "post";
+  type: "invention" | "post" | "spark";
   id: string;
   action: "delete" | "clear_video";
 }): Promise<void> {
@@ -440,6 +449,7 @@ export async function adminModerate(input: {
 
 export interface DeckSlide {
   image: string;
+  video?: string | null;
   title: string;
   desc: string;
   tag: string;
@@ -457,6 +467,39 @@ export async function saveSlides(slides: DeckSlide[]): Promise<void> {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ slides }),
   });
+}
+
+/* ---------- Spark: direct video clips (no invention needed) ---------- */
+
+export interface SparkPost {
+  id: string;
+  user_id: string;
+  video_url: string;
+  title: string;
+  caption: string | null;
+  created_at: string;
+  author: { display_name: string | null; username: string | null };
+}
+
+export async function fetchSparkPosts(): Promise<SparkPost[]> {
+  const res = await fetchJson<{ posts: SparkPost[] }>("/api/auth/spark-list");
+  return res.posts ?? [];
+}
+
+export async function createSparkPost(input: {
+  video_url: string;
+  title: string;
+  caption?: string;
+}): Promise<{ id: string }> {
+  return fetchAuth<{ id: string }>("/api/auth/spark-create", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+export async function deleteSparkPost(id: string): Promise<void> {
+  await fetchAuth(`/api/auth/spark-delete?id=${encodeURIComponent(id)}`, { method: "DELETE" });
 }
 
 /* ---------- AI brainstorm ---------- */
