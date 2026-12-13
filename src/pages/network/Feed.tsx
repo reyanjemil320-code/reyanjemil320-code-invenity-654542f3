@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
   ArrowUpRight, Heart, Image as ImageIcon, Lightbulb, Link2, Loader2, Mail,
-  MessageCircle, Send, Share2, Sparkles, Trash2, UserCheck, UserPlus,
+  MessageCircle, Send, Share2, Trash2, UserCheck, UserPlus,
 } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -71,7 +71,7 @@ function HomeSpotlight() {
 
   if (!detail) {
     return (
-      <Card className="glass-strong animate-rise mb-6 flex items-center justify-center gap-3 p-8 text-muted-foreground">
+      <Card className="mb-6 flex items-center justify-center gap-3 p-8 text-muted-foreground">
         <Loader2 className="h-5 w-5 animate-spin text-accent" />
         <span className="text-sm">Fetching the spark you tapped&hellip;</span>
       </Card>
@@ -84,9 +84,8 @@ function HomeSpotlight() {
   const accountTo = `/inventor/${invention.user_id}`;
 
   return (
-    <Card className="glass-strong animate-rise mb-6 overflow-hidden p-0">
+    <Card className="mb-6 overflow-hidden p-0">
       <div className="flex items-center gap-2 border-b border-border/60 px-5 py-3">
-        <Sparkles className="h-4 w-4 text-accent" />
         <span className="text-xs font-bold uppercase tracking-[0.16em] gold-text">
           Brought over from the home page
         </span>
@@ -135,7 +134,7 @@ function HomeSpotlight() {
               <ArrowUpRight className="h-4 w-4 shrink-0 text-accent" />
             </Link>
 
-            <Button asChild className="btn-shine w-full rounded-full bg-gradient-primary">
+            <Button asChild className="w-full rounded-full bg-gradient-primary">
               <Link to={accountTo} data-cursor="Meet the inventor">
                 Open {inventorName.split(" ")[0]}'s account <ArrowUpRight className="ml-2 h-4 w-4" />
               </Link>
@@ -218,7 +217,7 @@ function PostCard({
   };
 
   return (
-    <Card id={`post-${post.id}`} className="glass-strong card-lift animate-rise overflow-hidden p-0">
+    <Card id={`post-${post.id}`} className="card-lift overflow-hidden p-0">
       <div className="flex items-center gap-3 px-5 pt-4">
         <Link to={`/inventor/${post.user_id}`} data-cursor="Open the account">
           <Avatar className="h-10 w-10 border border-accent/40">
@@ -242,7 +241,7 @@ function PostCard({
           <Button
             variant={following ? "outline" : "default"}
             size="sm"
-            className="h-7 rounded-full px-3 text-xs"
+            className="h-7 rounded-lg px-3 text-xs"
             disabled={followBusy}
             onClick={onFollow}
           >
@@ -310,7 +309,7 @@ function PostCard({
         <Button
           variant="ghost"
           size="sm"
-          className={`h-8 rounded-full px-3 text-xs ${liked ? "text-accent" : "text-muted-foreground"}`}
+          className={`h-8 rounded-lg px-3 text-xs ${liked ? "text-accent" : "text-muted-foreground"}`}
           disabled={likeBusy}
           onClick={onLike}
           aria-pressed={liked}
@@ -325,7 +324,7 @@ function PostCard({
 
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="sm" className="h-8 rounded-full px-3 text-xs text-muted-foreground">
+            <Button variant="ghost" size="sm" className="h-8 rounded-lg px-3 text-xs text-muted-foreground">
               <Share2 className="mr-1.5 h-3.5 w-3.5" /> Share
             </Button>
           </DropdownMenuTrigger>
@@ -357,7 +356,7 @@ function PostCard({
         <Button
           variant="ghost"
           size="sm"
-          className="h-8 rounded-full px-3 text-xs text-muted-foreground"
+          className="h-8 rounded-lg px-3 text-xs text-muted-foreground"
           onClick={() =>
             window.open(`https://wa.me/?text=${encodeURIComponent(`${shareText}\n${postUrl}`)}`, "_blank")}
         >
@@ -461,7 +460,7 @@ export default function Feed() {
     <div className="mx-auto w-full max-w-2xl px-4 py-6">
       <HomeSpotlight />
 
-      <Card className="glass-strong animate-rise mb-6 p-5">
+      <Card className="mb-6 p-5">
         <div className="flex items-start gap-3">
           <Avatar className="h-10 w-10 border border-accent/30">
             <AvatarFallback className="bg-primary/10 font-bold text-primary">
@@ -479,7 +478,7 @@ export default function Feed() {
                 />
                 <div className="mt-3 flex items-center justify-between gap-3">
                   <label
-                    className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-border px-3 py-1.5 text-xs text-muted-foreground transition-smooth hover:border-accent/50 hover:text-accent"
+                    className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-border px-3 py-1.5 text-xs text-muted-foreground transition-smooth hover:border-accent/50 hover:text-accent"
                     onClick={() => photoInputRef.current?.click()}
                   >
                     <ImageIcon className="h-3.5 w-3.5" />
@@ -492,7 +491,7 @@ export default function Feed() {
                     className="hidden"
                     onChange={(e) => setPhotoFile(e.target.files?.[0] ?? null)}
                   />
-                  <Button size="sm" className="rounded-full bg-gradient-primary" onClick={submit} disabled={posting || body.trim().length < 2}>
+                  <Button size="sm" className="rounded-lg bg-gradient-primary" onClick={submit} disabled={posting || body.trim().length < 2}>
                     {posting ? <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" /> : <Send className="mr-2 h-3.5 w-3.5" />}
                     Post
                   </Button>
@@ -501,7 +500,7 @@ export default function Feed() {
             ) : (
               <div className="rounded-2xl border border-border/60 bg-secondary/30 p-4 text-center">
                 <p className="text-sm text-muted-foreground">Sign in to post to The Network.</p>
-                <Button asChild size="sm" className="mt-3 rounded-full bg-gradient-primary">
+                <Button asChild size="sm" className="mt-3 rounded-lg bg-gradient-primary">
                   <Link to="/auth">Sign in</Link>
                 </Button>
               </div>
@@ -516,10 +515,10 @@ export default function Feed() {
           <span className="text-sm">Loading the network…</span>
         </div>
       ) : posts.length === 0 ? (
-        <Card className="glass-strong card-lift animate-rise p-10 text-center">
-          <div className="animate-antigravity mx-auto mb-4 w-fit">
-            <div className="glow-gold mx-auto flex h-16 w-16 items-center justify-center rounded-3xl border border-accent/40 bg-accent/10">
-              <Send className="text-accent h-8 w-8" />
+        <Card className="p-10 text-center">
+          <div className="mx-auto mb-4 w-fit">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-lg border border-border/60 bg-secondary/40">
+              <Send className="text-accent h-6 w-6" />
             </div>
           </div>
           <h2 className="mb-2 text-xl font-bold">
