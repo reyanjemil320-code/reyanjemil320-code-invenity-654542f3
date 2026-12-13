@@ -77,7 +77,7 @@ export default function ScrollPin({ children, className = "", label }: ScrollPin
 export function ScrollPinPanel({ children, className = "" }: { children: ReactNode; className?: string }) {
   return (
     <div
-      className={`flex h-[68vh] w-[82vw] flex-col justify-center rounded-3xl border border-border/60 bg-card/80 p-8 backdrop-blur-xl elegant-shadow sm:w-[58vw] md:h-[62vh] md:w-[42vw] md:p-10 lg:w-[34vw] ${className}`}
+      className={`flex h-[60vh] w-[82vw] flex-col justify-center rounded-xl border border-border/60 bg-card p-6 elegant-shadow sm:w-[58vw] md:h-[56vh] md:w-[42vw] md:p-8 lg:w-[34vw] ${className}`}
     >
       {children}
     </div>

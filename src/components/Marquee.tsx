@@ -30,14 +30,14 @@ function TickerRow({
             {group.map((item, i) => (
               <span key={`${copy}-${i}`} className="flex items-center whitespace-nowrap">
                 <span
-                  className={`text-xl font-extrabold uppercase leading-none tracking-tight md:text-2xl ${
+                  className={`text-base font-extrabold uppercase leading-none tracking-tight md:text-lg ${
                     gold ? "gold-text" : "text-foreground"
                   }`}
                 >
                   {item}
                 </span>
-                <span className="mx-4 text-sm text-accent md:mx-6 md:text-lg" aria-hidden="true">
-                  &#10022;
+                <span className="mx-3 text-xs text-accent md:mx-4 md:text-sm" aria-hidden="true">
+                  &middot;
                 </span>
               </span>
             ))}
@@ -50,8 +50,8 @@ function TickerRow({
 
 export default function Marquee({ className = "" }: { className?: string }) {
   return (
-    <div className={`marquee-3d relative overflow-hidden py-5 md:py-6 ${className}`} aria-label="Invenity highlights">
-      <div className="flex flex-col gap-2.5 md:gap-3">
+    <div className={`marquee-3d relative overflow-hidden py-4 md:py-5 ${className}`} aria-label="Invenity highlights">
+      <div className="flex flex-col gap-2 md:gap-2.5">
         <TickerRow items={ROW_ONE} />
         <TickerRow items={ROW_TWO} gold reverse />
       </div>

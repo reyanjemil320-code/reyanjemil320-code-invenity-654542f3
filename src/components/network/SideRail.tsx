@@ -13,7 +13,7 @@ const items = [
 
 export function SideRail() {
   return (
-    <aside className="sticky top-16 hidden h-[calc(100vh-4rem)] w-60 shrink-0 border-r border-border/60 bg-background/40 px-3 py-6 md:flex md:flex-col animate-fade-in">
+    <aside className="sticky top-14 hidden h-[calc(100vh-4.75rem)] w-60 shrink-0 border-r border-border/60 bg-background/40 px-3 py-5 pb-4 md:flex md:flex-col">
       <p className="mb-4 px-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Network</p>
       <nav className="flex flex-1 flex-col gap-1">
         {items.map(({ to, label, icon: Icon }) => (
@@ -23,7 +23,7 @@ export function SideRail() {
             end
             className={({ isActive }) =>
               cn(
-                "flex items-center gap-3 rounded-2xl px-4 py-3 text-sm font-medium transition-smooth",
+                "flex items-center gap-3 rounded-lg px-4 py-2.5 text-sm font-medium transition-smooth",
                 isActive
                   ? "bg-primary text-primary-foreground"
                   : "text-foreground/80 hover:bg-secondary",
@@ -35,7 +35,7 @@ export function SideRail() {
           </NavLink>
         ))}
       </nav>
-      <Button asChild className="mt-4 rounded-full">
+      <Button asChild className="mt-4 rounded-lg">
         <Link to="/post">
           <PlusCircle className="mr-2 h-4 w-4" /> Post Idea
         </Link>
