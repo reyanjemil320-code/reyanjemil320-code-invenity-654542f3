@@ -14,6 +14,7 @@
 //   /api/auth/likes-toggle | /api/auth/likes-summary | /api/auth/follow-toggle
 //   /api/auth/slides-get | /api/auth/slides-set
 //   /api/auth/admin-ban | /api/auth/admin-moderate | /api/auth/admin-extra
+//   /api/auth/spark-list | /api/auth/spark-create | /api/auth/spark-delete
 //   /api/auth/wipe-forensics (temporary diagnostic)
 //
 // The admin controller account is seeded by ensureTables(): a REAL member
@@ -567,7 +568,7 @@ async function handleAdminModerate(req: Request): Promise<Response> {
     if (!user.isAdmin) return Response.json({ error: "Admins only" }, { status: 403 });
 
     const body = await req.json().catch(() => null);
-    const type = body?.type === "invention" || body?.type === "post" ? body.type : "";
+    const type = body?.type === "invention" || body?.type === "post" || body?.type === "spark" ? body.type : "";
     const id = typeof body?.id === "string" ? body.id : "";
     const action = ["delete", "clear_video"].includes(String(body?.action)) ? String(body.action) : "";
     if (!type || !id || !action) {
@@ -584,6 +585,12 @@ async function handleAdminModerate(req: Request): Promise<Response> {
         // clear_video - remove the video from the invention
         await db.execute({ sql: "UPDATE inventions SET video_url = NULL WHERE id = ?", args: [id] });
       }
+    } else if (type === "spark") {
+      // A spark IS a video, so both actions end the row: "delete" removes the
+      // clip from the reel outright; "clear_video" means the same thing here.
+      const found = await db.execute({ sql: "SELECT id FROM spark_posts WHERE id = ? LIMIT 1", args: [id] });
+      if (found.rows.length === 0) return Response.json({ error: "Spark not found" }, { status: 404 });
+      await db.execute({ sql: "DELETE FROM spark_posts WHERE id = ?", args: [id] });
     } else {
       const found = await db.execute({ sql: "SELECT id FROM network_posts WHERE id = ? LIMIT 1", args: [id] });
       if (found.rows.length === 0) return Response.json({ error: "Post not found" }, { status: 404 });
@@ -614,7 +621,7 @@ async function handleAdminExtra(req: Request): Promise<Response> {
     if (!user) return Response.json({ error: "Sign in first" }, { status: 401 });
     if (!user.isAdmin) return Response.json({ error: "Admins only" }, { status: 403 });
 
-    const [profilesRes, rolesRes, inventionsRes, postsRes] = await Promise.all([
+    const [profilesRes, rolesRes, inventionsRes, postsRes, sparksRes] = await Promise.all([
       db.execute(`
         SELECT p.user_id, p.username, p.display_name, p.avatar_url,
                u.email, u.created_at, u.banned,
@@ -636,6 +643,13 @@ async function handleAdminExtra(req: Request): Promise<Response> {
         FROM network_posts n
         LEFT JOIN profiles p ON p.user_id = n.user_id
         ORDER BY n.created_at DESC LIMIT 200
+      `),
+      db.execute(`
+        SELECT s.id, s.user_id, s.title, s.video_url, s.created_at,
+               p.display_name AS author_name, p.username AS author_username
+        FROM spark_posts s
+        LEFT JOIN profiles p ON p.user_id = s.user_id
+        ORDER BY s.created_at DESC LIMIT 200
       `),
     ]);
 
@@ -682,17 +696,143 @@ async function handleAdminExtra(req: Request): Promise<Response> {
       };
     });
 
+    const spark_posts = sparksRes.rows.map((r) => {
+      const row = r as Record<string, unknown>;
+      return {
+        id: String(row.id),
+        user_id: String(row.user_id),
+        title: String(row.title ?? ""),
+        video_url: String(row.video_url ?? ""),
+        created_at: String(row.created_at ?? ""),
+        author_name: row.author_name ? String(row.author_name) : null,
+        author_username: row.author_username ? String(row.author_username) : null,
+      };
+    });
+
     return Response.json({
       members,
       inventions,
       posts,
+      spark_posts,
       totals: {
         members: members.length,
         inventions: inventions.length,
         admins: adminIds.size,
         posts: posts.length,
+        spark_posts: spark_posts.length,
       },
     });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "unknown error";
+    return Response.json({ error: message }, { status: 500 });
+  }
+}
+
+/* ------------------------------- spark reel ------------------------------- */
+/* Demo video clips members post straight to the Spark reel — no invention
+   row needed. The list is public (it feeds the home page reel and the Spark
+   page); posting needs a session; removal is for the owner or an admin. */
+
+async function handleSparkList(): Promise<Response> {
+  try {
+    const db = getDb();
+    await ensureTables(db);
+
+    const result = await db.execute(`
+      SELECT s.id, s.user_id, s.video_url, s.title, s.caption, s.created_at,
+             p.display_name AS author_name, p.username AS author_username
+      FROM spark_posts s
+      LEFT JOIN profiles p ON p.user_id = s.user_id
+      ORDER BY s.created_at DESC
+      LIMIT 100
+    `);
+
+    const posts = result.rows.map((r) => {
+      const row = r as Record<string, unknown>;
+      return {
+        id: String(row.id),
+        user_id: String(row.user_id),
+        video_url: String(row.video_url ?? ""),
+        title: String(row.title ?? ""),
+        caption: row.caption ? String(row.caption) : null,
+        created_at: String(row.created_at ?? ""),
+        author: {
+          display_name: row.author_name ? String(row.author_name) : null,
+          username: row.author_username ? String(row.author_username) : null,
+        },
+      };
+    });
+
+    return Response.json({ posts });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "unknown error";
+    return Response.json({ error: message }, { status: 500 });
+  }
+}
+
+async function handleSparkCreate(req: Request): Promise<Response> {
+  if (req.method !== "POST") {
+    return Response.json({ error: "Method not allowed" }, { status: 405 });
+  }
+  try {
+    const db = getDb();
+    await ensureTables(db);
+
+    const user = await getSessionUser(db, req);
+    if (!user) return Response.json({ error: "Sign in to add a video to the Spark" }, { status: 401 });
+
+    const body = await req.json().catch(() => null);
+    if (!body) return Response.json({ error: "Invalid request body" }, { status: 400 });
+
+    const videoUrl = strTrim(body.video_url);
+    if (!/^https?:\/\/.+/i.test(videoUrl) || videoUrl.length > 600) {
+      return Response.json({ error: "Provide a valid video link starting with https://" }, { status: 400 });
+    }
+    const title = strTrim(body.title);
+    if (title.length < 2 || title.length > 120) {
+      return Response.json({ error: "Give the spark a short title (2-120 characters)" }, { status: 400 });
+    }
+    const caption = strOrNull(body.caption, 300);
+
+    const inserted = await db.execute({
+      sql: "INSERT INTO spark_posts (user_id, video_url, title, caption) VALUES (?, ?, ?, ?) RETURNING id",
+      args: [user.id, videoUrl, title, caption],
+    });
+    const id = String((inserted.rows[0] as { id: string }).id);
+    return Response.json({ id }, { status: 201 });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "unknown error";
+    return Response.json({ error: message }, { status: 500 });
+  }
+}
+
+async function handleSparkDelete(req: Request): Promise<Response> {
+  if (req.method !== "DELETE") {
+    return Response.json({ error: "Method not allowed" }, { status: 405 });
+  }
+  try {
+    const db = getDb();
+    await ensureTables(db);
+
+    const user = await getSessionUser(db, req);
+    if (!user) return Response.json({ error: "Sign in first" }, { status: 401 });
+
+    const url = new URL(req.url);
+    const id = url.searchParams.get("id");
+    if (!id) return Response.json({ error: "Missing spark id" }, { status: 400 });
+
+    const found = await db.execute({
+      sql: "SELECT user_id FROM spark_posts WHERE id = ? LIMIT 1",
+      args: [id],
+    });
+    const row = found.rows[0] as { user_id: string } | undefined;
+    if (!row) return Response.json({ error: "Spark not found" }, { status: 404 });
+    if (row.user_id !== user.id && !user.isAdmin) {
+      return Response.json({ error: "Only the author or an admin can remove this spark" }, { status: 403 });
+    }
+
+    await db.execute({ sql: "DELETE FROM spark_posts WHERE id = ?", args: [id] });
+    return Response.json({ ok: true });
   } catch (err) {
     const message = err instanceof Error ? err.message : "unknown error";
     return Response.json({ error: message }, { status: 500 });
@@ -747,6 +887,9 @@ const routes: Record<string, (req: Request) => Promise<Response>> = {
   "admin-ban": handleAdminBan,
   "admin-moderate": handleAdminModerate,
   "admin-extra": handleAdminExtra,
+  "spark-list": handleSparkList,
+  "spark-create": handleSparkCreate,
+  "spark-delete": handleSparkDelete,
   "wipe-forensics": handleWipeForensics,
 };
 
