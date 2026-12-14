@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import {
   Brain, CheckCircle2, CircleDot, Copy, Lightbulb, Loader2, RotateCcw,
-  Sparkles, Wrench,
+  ArrowRight, Wrench,
 } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
@@ -101,9 +101,9 @@ export default function AIBrainstorm() {
       <main className="relative flex-1 px-4 py-8 md:px-6 md:py-12">
         <div className="bg-gradient-mesh pointer-events-none absolute inset-0 opacity-40" />
         <div className="relative mx-auto max-w-3xl">
-          <Card className="glass-strong animate-rise mb-6 flex items-center gap-3 border-accent/30 p-4">
-            <div className="glow-gold flex h-10 w-10 items-center justify-center rounded-xl border border-accent/40 bg-accent/10">
-              <Sparkles className="text-accent h-5 w-5" />
+          <Card className="glass-strong mb-6 flex items-center gap-3 border-accent/30 p-4">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-accent/40 bg-accent/10">
+              <Brain className="text-accent h-5 w-5" />
             </div>
             <div className="flex-1">
               <h2 className="gold-text font-semibold">AI Brainstorm</h2>
@@ -111,9 +111,9 @@ export default function AIBrainstorm() {
             </div>
           </Card>
 
-          <div className="animate-rise text-center">
-            <div className="animate-antigravity mx-auto mb-6 w-fit">
-              <div className="glow-gold mx-auto flex h-20 w-20 items-center justify-center rounded-3xl border border-accent/40 bg-accent/10">
+          <div className="text-center">
+            <div className="mx-auto mb-6 w-fit">
+              <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-3xl border border-accent/40 bg-accent/10">
                 <Brain className="text-accent h-10 w-10" />
               </div>
             </div>
@@ -134,7 +134,7 @@ export default function AIBrainstorm() {
                 className="h-12 rounded-2xl border-accent/25 bg-card/70 backdrop-blur-md"
               />
               <Button type="submit" size="lg" className="rounded-2xl bg-gradient-primary px-6" disabled={loading}>
-                {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+                {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowRight className="h-4 w-4" />}
               </Button>
             </form>
 
@@ -145,7 +145,7 @@ export default function AIBrainstorm() {
                   className="card-lift cursor-pointer p-4 text-left"
                   onClick={() => { setInput(ex); void run(ex); }}
                 >
-                  <Sparkles className="text-accent mb-2 h-4 w-4" />
+                  <Lightbulb className="text-accent mb-2 h-4 w-4" />
                   <p className="text-sm">{ex}</p>
                 </Card>
               ))}
@@ -153,14 +153,14 @@ export default function AIBrainstorm() {
           </div>
 
           {loading && (
-            <Card className="glass-strong animate-rise mt-10 flex items-center justify-center gap-3 p-10 text-muted-foreground">
+            <Card className="glass-strong mt-10 flex items-center justify-center gap-3 p-10 text-muted-foreground">
               <Loader2 className="h-5 w-5 animate-spin text-accent" />
               <span className="text-sm">Shaping your concept — problem, mechanism, components…</span>
             </Card>
           )}
 
           {concept && !loading && (
-            <Card className="glass-strong card-lift animate-rise mt-10 overflow-hidden p-0">
+            <Card className="glass-strong card-lift mt-10 overflow-hidden p-0">
               <div className="border-b border-border/60 bg-gradient-hero p-6 md:p-8">
                 <div className="flex flex-wrap items-center gap-3">
                   <Badge variant="outline" className="border-accent/40 text-accent">

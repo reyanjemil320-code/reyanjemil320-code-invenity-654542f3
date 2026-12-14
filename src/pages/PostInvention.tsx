@@ -14,7 +14,7 @@ import {
   Loader2,
   X,
   Image as ImageIcon,
-  Sparkles,
+  Lightbulb,
   AlertCircle,
   CheckCircle2,
   Link as LinkIcon,
@@ -107,8 +107,8 @@ export default function PostInvention() {
       <div className="flex min-h-screen flex-col bg-background">
         <Navbar />
         <main className="bg-gradient-mesh flex flex-1 items-center justify-center p-4">
-          <Card className="glass-strong elegant-shadow animate-scale-in max-w-md p-10 text-center">
-            <Sparkles className="text-accent animate-invenity-pulse mx-auto mb-3 h-10 w-10" />
+          <Card className="glass-strong elegant-shadow max-w-md p-10 text-center">
+            <Lightbulb className="text-accent mx-auto mb-3 h-10 w-10" />
             <h2 className="mb-2 text-2xl font-bold">Sign in to post</h2>
             <p className="mb-6 text-muted-foreground">Create an account to share your invention.</p>
             <Button onClick={() => navigate("/auth")} className="btn-shine rounded-full bg-gradient-primary">
@@ -350,7 +350,7 @@ export default function PostInvention() {
                 <Label>Gallery Photos</Label>
                 <div className="mt-1 flex flex-wrap gap-2">
                   {galleryFiles.map((f, i) => (
-                    <div key={i} className="animate-scale-in relative flex h-20 w-20 items-center justify-center rounded-lg border border-border/60 bg-secondary">
+                    <div key={i} className="relative flex h-20 w-20 items-center justify-center rounded-lg border border-border/60 bg-secondary">
                       <ImageIcon className="h-6 w-6 text-muted-foreground" />
                       <button
                         type="button"

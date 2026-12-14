@@ -179,14 +179,13 @@
     -webkit-text-fill-color: transparent;
   }
 
-  /* Animated gold shimmer on numbers / badges */
+  /* Static gold gradient on numbers / badges — the shimmer is gone */
   .text-shine {
     background: linear-gradient(110deg, hsl(var(--accent)) 20%, hsl(50 100% 78%) 40%, hsl(var(--accent)) 60%);
     background-size: 200% 100%;
     -webkit-background-clip: text;
     background-clip: text;
     -webkit-text-fill-color: transparent;
-    animation: shimmer-slide 3.5s linear infinite;
   }
 
   /* ---------- Glows & surfaces ---------- */
@@ -207,62 +206,36 @@
     @apply backdrop-blur-2xl bg-card/70 border border-border/60;
   }
 
-  /* Starfield — tiny drifting gold/blue stars */
+  /* Starfield removed — flat, calm backgrounds only */
   .starfield {
-    background-image:
-      radial-gradient(1px 1px at 20% 30%, hsl(44 96% 70% / 0.55) 50%, transparent 51%),
-      radial-gradient(1px 1px at 40% 70%, hsl(0 0% 100% / 0.30) 50%, transparent 51%),
-      radial-gradient(1.5px 1.5px at 60% 20%, hsl(217 100% 80% / 0.45) 50%, transparent 51%),
-      radial-gradient(1px 1px at 80% 50%, hsl(44 96% 70% / 0.40) 50%, transparent 51%),
-      radial-gradient(1px 1px at 90% 80%, hsl(0 0% 100% / 0.25) 50%, transparent 51%),
-      radial-gradient(1.5px 1.5px at 10% 85%, hsl(217 100% 80% / 0.35) 50%, transparent 51%);
-    background-size: 100% 100%;
+    background-image: none;
   }
 
-  /* Light theme starfield — the same scatter recolored so it reads on ivory */
+  /* Light theme starfield — same: removed */
   .light .starfield {
-    background-image:
-      radial-gradient(1px 1px at 20% 30%, hsl(38 92% 40% / 0.40) 50%, transparent 51%),
-      radial-gradient(1px 1px at 40% 70%, hsl(220 60% 30% / 0.22) 50%, transparent 51%),
-      radial-gradient(1.5px 1.5px at 60% 20%, hsl(217 90% 45% / 0.28) 50%, transparent 51%),
-      radial-gradient(1px 1px at 80% 50%, hsl(38 92% 38% / 0.30) 50%, transparent 51%),
-      radial-gradient(1px 1px at 90% 80%, hsl(228 40% 25% / 0.18) 50%, transparent 51%),
-      radial-gradient(1.5px 1.5px at 10% 85%, hsl(217 90% 45% / 0.22) 50%, transparent 51%);
+    background-image: none;
   }
 
   /* ---------- Antigravity motion ---------- */
   .transition-smooth { transition: var(--transition-smooth); }
 
   .hover-lift {
-    @apply transition-all duration-300 hover:-translate-y-1 hover:shadow-[var(--shadow-elegant)];
+    @apply transition-all duration-300;
   }
 
-  /* Levitation — cards that float like there's no gravity */
+  /* Cards sit flat — hover changes only the border/glow, no motion */
   .card-lift {
-    @apply transition-all duration-500;
-    transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+    @apply transition-all duration-300;
   }
   .card-lift:hover {
-    transform: translateY(-6px);
     border-color: hsl(var(--accent) / 0.45);
     box-shadow: var(--shadow-gold);
   }
 
-  /* Button shine sweep */
-  .btn-shine {
-    position: relative;
-    overflow: hidden;
-  }
+  /* Button shine sweep — removed */
   .btn-shine::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    background: linear-gradient(115deg, transparent 30%, hsl(0 0% 100% / 0.35) 50%, transparent 70%);
-    transform: translateX(-120%);
-    transition: transform 0.7s ease;
-    pointer-events: none;
+    content: none;
   }
-  .btn-shine:hover::after { transform: translateX(120%); }
 
   /* Gold underline link */
   .link-gold {
@@ -289,50 +262,17 @@
 }
 
 /* ============================================================
-   KEYFRAMES
+   KEYFRAMES — the decorative motion is retired site-wide.
+   The classes stay so existing markup keeps rendering, but
+   nothing animates: every one is a calm, static style.
    ============================================================ */
 
-@keyframes invenity-pulse {
-  0%, 100% { opacity: 0.7; transform: scale(1); }
-  50% { opacity: 1; transform: scale(1.04); }
-}
-
-@keyframes float {
-  0%, 100% { transform: translateY(0px); }
-  50% { transform: translateY(-12px); }
-}
-
-/* Antigravity — gentle levitation with a weightless tilt */
-@keyframes antigravity {
-  0%, 100% { transform: translateY(0) rotate(-0.6deg); }
-  50% { transform: translateY(-14px) rotate(0.6deg); }
-}
-
-@keyframes shimmer { 0% { background-position: -200% 0; } 100% { background-position: 200% 0; } }
-@keyframes shimmer-slide { 0% { background-position: 100% 0; } 100% { background-position: -100% 0; } }
-
-@keyframes gradient-shift {
-  0%, 100% { background-position: 0% 50%; }
-  50% { background-position: 100% 50%; }
-}
-
-@keyframes blob {
-  0%, 100% { transform: translate(0, 0) scale(1); }
-  33% { transform: translate(34px, -44px) scale(1.12); }
-  66% { transform: translate(-24px, 22px) scale(0.94); }
-}
-
-@keyframes rise-fade {
-  0% { opacity: 0; transform: translateY(18px); }
-  100% { opacity: 1; transform: translateY(0); }
-}
-
-.animate-invenity-pulse { animation: invenity-pulse 3s ease-in-out infinite; }
-.animate-float { animation: float 6s ease-in-out infinite; }
-.animate-antigravity { animation: antigravity 7s ease-in-out infinite; }
-.animate-blob { animation: blob 16s ease-in-out infinite; }
-.animate-gradient { background-size: 200% 200%; animation: gradient-shift 8s ease infinite; }
-.animate-rise { animation: rise-fade 0.7s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.animate-invenity-pulse { opacity: 0.9; }
+.animate-float { transform: none; }
+.animate-antigravity { transform: none; }
+.animate-blob { transform: none; }
+.animate-gradient { background-size: 100% 100%; }
+.animate-rise { opacity: 1; transform: none; }
 
 
 /* Smooth scrollbar with gold hover */

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { ArrowRight, Loader2, Sparkles, Zap } from "lucide-react";
+import { ArrowRight, Loader2, Lightbulb, Zap } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -101,7 +101,7 @@ export default function InventorProfile() {
               </div>
             ) : failed ? (
               <Card className="glass-strong mx-auto max-w-lg p-8 text-center">
-                <Sparkles className="mx-auto h-6 w-6 text-accent" />
+                <Lightbulb className="mx-auto h-6 w-6 text-accent" />
                 <p className="mt-3 font-semibold">The Network is out of reach here.</p>
                 <p className="mt-1 text-sm text-muted-foreground">
                   This workspace isn't connected to the Invenity servers - open the
@@ -113,7 +113,7 @@ export default function InventorProfile() {
               </Card>
             ) : inventions.length === 0 ? (
               <Card className="glass-strong mx-auto max-w-lg p-8 text-center">
-                <Sparkles className="mx-auto h-6 w-6 text-accent" />
+                <Lightbulb className="mx-auto h-6 w-6 text-accent" />
                 <p className="mt-3 font-semibold">No sparks shared yet.</p>
                 <p className="mt-1 text-sm text-muted-foreground">
                   This inventor is still in the workshop - check back soon.
