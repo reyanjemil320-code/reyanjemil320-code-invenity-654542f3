@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { motion } from "framer-motion";
 import {
   Activity,
   Ban,
@@ -313,9 +312,7 @@ export default function AdminDashboard() {
         <div className="relative mx-auto max-w-6xl space-y-6">
 
           {/* Hero */}
-          <motion.section
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
+          <section
             className="relative overflow-hidden rounded-[2rem] border border-accent/20 bg-gradient-hero p-6 md:p-10"
           >
             <div className="starfield pointer-events-none absolute inset-0 opacity-40" />
@@ -335,18 +332,18 @@ export default function AdminDashboard() {
                 <LogOut className="mr-2 h-4 w-4" /> Sign out
               </Button>
             </div>
-          </motion.section>
+          </section>
 
           {/* Stats */}
           <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {statCards.map((s, i) => (
-              <motion.div key={s.label} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.05 }}>
+              <div key={s.label}>
                 <Card className="glass-strong card-lift p-5">
                   <s.icon className="text-accent h-5 w-5" />
                   <p className="text-shine mt-3 text-3xl font-bold">{loading ? "—" : s.value}</p>
                   <p className="text-sm text-muted-foreground">{s.label}</p>
                 </Card>
-              </motion.div>
+              </div>
             ))}
           </section>
 
@@ -378,10 +375,8 @@ export default function AdminDashboard() {
                 </div>
               ) : (
                 filtered.map((u) => (
-                  <motion.div
+                  <div
                     key={u.user_id}
-                    initial={{ opacity: 0, y: 4 }}
-                    animate={{ opacity: 1, y: 0 }}
                     className={`flex flex-col gap-4 rounded-2xl border border-border/60 p-4 md:flex-row md:items-center md:justify-between ${u.banned ? "opacity-60" : ""}`}
                   >
                     <div className="flex min-w-0 items-center gap-4">
@@ -448,7 +443,7 @@ export default function AdminDashboard() {
                         </Button>
                       )}
                     </div>
-                  </motion.div>
+                  </div>
                 ))
               )}
             </div>

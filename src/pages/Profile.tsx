@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { FileVideo, Globe, Image as ImageIcon, KeyRound, Loader2, MapPin, Pencil, Save, Sparkles, Trash2, Trophy, X } from "lucide-react";
+import { FileVideo, Globe, Image as ImageIcon, KeyRound, Lightbulb, Loader2, MapPin, Pencil, Save, Trash2, Trophy, X } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -660,7 +660,7 @@ export default function Profile() {
 
               <Card className="glass-strong p-6">
                 <div className="flex items-start gap-3">
-                  <Sparkles className="text-accent mt-1 h-5 w-5" />
+                  <Lightbulb className="text-accent mt-1 h-5 w-5" />
                   <div>
                     <h2 className="text-lg font-bold">Profile tip</h2>
                     <p className="mt-1 text-sm text-muted-foreground">Creators with a strong bio, clear location, and at least one invention tend to get more profile visits.</p>
