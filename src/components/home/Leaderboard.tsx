@@ -1,19 +1,16 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { motion } from "framer-motion";
 import { Trophy, Zap, ArrowUpRight, Swords } from "lucide-react";
 import { fetchInventions, fetchVotesTally, type Invention } from "@/lib/api";
-import { useTheme } from "@/components/theme-provider";
 
 /**
  * SPARK ARENA LEADERBOARD - live from the arena's vote tally.
  * Every head-to-head battle in Spark Arena casts a vote; the ideas with
- * the most wins rise here. Rows draw in as the section scrolls into view,
- * the score bars fill like the reference video's stat lines, and the
- * whole board links straight into the arena.
+ * the most wins rise here. The board is static and calm: no entrance
+ * motion, no growing bars - the rows simply are, and the whole board
+ * links straight into the arena.
  *
- * RAM discipline: one fetch pair on mount, CSS/transform animations only,
- * no intervals, no canvases.
+ * RAM discipline: one fetch pair on mount, no intervals, no canvases.
  */
 
 const RANK_STYLE = [
@@ -26,8 +23,6 @@ export default function Leaderboard() {
   const [inventions, setInventions] = useState<Invention[]>([]);
   const [tally, setTally] = useState<Record<string, number>>({});
   const [loaded, setLoaded] = useState(false);
-  const { resolvedTheme } = useTheme();
-  const isDark = resolvedTheme === "dark";
 
   useEffect(() => {
     let alive = true;
@@ -63,20 +58,16 @@ export default function Leaderboard() {
   const top = rows[0]?.score ?? 0;
 
   return (
-    <section className="relative px-4 py-20 md:px-6 md:py-28" aria-label="Spark Arena leaderboard">
+    <section className="relative px-4 py-14 md:px-6 md:py-20" aria-label="Spark Arena leaderboard">
       <div className="mx-auto max-w-5xl">
-        <motion.div
-          initial={{ opacity: 0, y: 28 }}
-          whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true, margin: "-80px" }}
-          transition={{ duration: 0.75, ease: [0.22, 1, 0.36, 1] }}
-          className="mb-12 flex flex-col items-start justify-between gap-6 md:flex-row md:items-end"
+        <div
+          className="mb-10 flex flex-col items-start justify-between gap-6 md:flex-row md:items-end"
         >
           <div>
             <div className="mb-3 inline-flex items-center gap-2 rounded-full border border-accent/40 bg-accent/10 px-4 py-1.5 text-xs font-semibold tracking-wide gold-text">
               <Swords className="h-3.5 w-3.5" /> SPARK ARENA &mdash; LIVE STANDINGS
             </div>
-            <h2 className="text-3xl font-bold md:text-5xl">
+            <h2 className="text-2xl font-bold md:text-4xl">
               The strongest ideas, <span className="gold-text">voted by inventors</span>
             </h2>
             <p className="mt-3 max-w-xl text-lg text-muted-foreground">
@@ -90,12 +81,12 @@ export default function Leaderboard() {
           >
             Vote in the arena <ArrowUpRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
           </Link>
-        </motion.div>
+        </div>
 
         <div className="overflow-hidden rounded-3xl border border-border/60 bg-card/70 backdrop-blur-xl elegant-shadow">
           {!loaded ? (
             <div className="flex items-center gap-3 px-8 py-14 text-muted-foreground">
-              <Zap className="h-4 w-4 animate-pulse text-accent" /> Reading the arena&hellip;
+              <Zap className="h-4 w-4 text-accent" /> Reading the arena&hellip;
             </div>
           ) : rows.length === 0 ? (
             <div className="px-8 py-14 text-center text-muted-foreground">
@@ -108,12 +99,8 @@ export default function Leaderboard() {
                 const pct = top > 0 ? Math.max(8, Math.round((score / top) * 100)) : 8;
                 const rank = RANK_STYLE[i] ?? RANK_STYLE[2];
                 return (
-                  <motion.li
+                  <li
                     key={item.id}
-                    initial={{ opacity: 0, x: -28 }}
-                    whileInView={{ opacity: 1, x: 0 }}
-                    viewport={{ once: true, margin: "-40px" }}
-                    transition={{ duration: 0.55, delay: i * 0.09, ease: [0.22, 1, 0.36, 1] }}
                   >
                     <Link
                       to={`/inventions/${item.id}`}
@@ -133,12 +120,9 @@ export default function Leaderboard() {
                           </span>
                         </div>
                         <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-muted">
-                          <motion.div
-                            className={`h-full rounded-full ${i === 0 ? "bg-gradient-gold" : isDark ? "bg-accent/50" : "bg-accent/60"}`}
-                            initial={{ width: 0 }}
-                            whileInView={{ width: `${pct}%` }}
-                            viewport={{ once: true }}
-                            transition={{ duration: 1.1, delay: 0.25 + i * 0.1, ease: [0.22, 1, 0.36, 1] }}
+                          <div
+                            className={`h-full rounded-full ${i === 0 ? "bg-gradient-gold" : "bg-accent/60"}`}
+                            style={{ width: `${pct}%` }}
                           />
                         </div>
                         <p className="mt-1.5 truncate text-xs text-muted-foreground md:text-sm">
@@ -147,7 +131,7 @@ export default function Leaderboard() {
                       </div>
                       <ArrowUpRight className="h-4 w-4 shrink-0 text-muted-foreground transition-smooth group-hover:text-accent" />
                     </Link>
-                  </motion.li>
+                  </li>
                 );
               })}
             </ol>

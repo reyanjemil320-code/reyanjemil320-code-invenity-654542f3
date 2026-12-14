@@ -1,9 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { motion } from "framer-motion";
 import { Heart, Play, ArrowUpRight, Volume2, VolumeX } from "lucide-react";
 import { fetchInventions, fetchVotesTally, type Invention } from "@/lib/api";
-import ParallaxHeading from "@/components/anim/ParallaxHeading";
 
 /**
  * MOST LOVED FROM THE NETWORK - the TikTok-style video rail.
@@ -56,13 +54,8 @@ function TrendVideo({ item, score, index }: { item: Invention; score: number; in
   const author = item.author?.display_name || item.author?.username || "Inventor";
 
   return (
-    <motion.div
+    <div
       ref={wrapRef}
-      initial={{ opacity: 0, y: 40, rotateX: 10 }}
-      whileInView={{ opacity: 1, y: 0, rotateX: 0 }}
-      viewport={{ once: true, margin: "-60px" }}
-      transition={{ duration: 0.7, delay: index * 0.12, ease: [0.22, 1, 0.36, 1] }}
-      style={{ transformPerspective: 900 }}
       className="w-[248px] shrink-0 snap-center sm:w-[272px]"
     >
       <div className="group relative aspect-[9/16] overflow-hidden rounded-3xl border border-border/60 bg-card elegant-shadow transition-smooth hover:border-accent/50 hover:glow-gold">
@@ -145,7 +138,7 @@ function TrendVideo({ item, score, index }: { item: Invention; score: number; in
           </div>
         )}
       </div>
-    </motion.div>
+    </div>
   );
 }
 
@@ -181,17 +174,16 @@ export default function TrendingNow() {
   }, [inventions, tally]);
 
   return (
-    <section className="relative overflow-hidden py-14 md:py-20" aria-label="Most loved from the network">
-      {/* the giant editorial heading - the scroll animation from the video:
-          ghost words flood with gold one by one while drifting on parallax */}
-      <ParallaxHeading text="Most loved" className="mb-2 px-4 md:px-6" />
+    <section className="relative overflow-hidden py-12 md:py-16" aria-label="Most loved from the network">
+      {/* the editorial heading - static, big, calm */}
+      <div className="mb-2 px-4 md:px-6">
+        <h2 className="mx-auto max-w-7xl text-3xl font-bold md:text-4xl">
+          <span className="text-muted-foreground/30">Most</span> <span className="gold-text">loved</span>
+        </h2>
+      </div>
 
       <div className="mx-auto max-w-7xl px-4 md:px-6">
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true, margin: "-60px" }}
-          transition={{ duration: 0.7 }}
+        <div
           className="mb-8 flex flex-col items-start justify-between gap-5 md:flex-row md:items-center"
         >
           <p className="max-w-xl text-lg text-muted-foreground">
@@ -205,7 +197,7 @@ export default function TrendingNow() {
           >
             The Network <ArrowUpRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
           </Link>
-        </motion.div>
+        </div>
 
         {!loaded ? (
           <div className="flex h-56 items-center text-muted-foreground">Loading the sparks&hellip;</div>

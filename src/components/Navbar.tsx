@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { Menu, X, LogOut, User, Shield, Sparkles } from "lucide-react";
+import { Menu, X, LogOut, User, Shield } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { LogoConstellation } from "./LogoConstellation";
 import { ThemeToggle } from "./ThemeToggle";
@@ -81,9 +81,9 @@ export function Navbar() {
           <ThemeToggle />
           {user ? (
             <>
-              <Button asChild size="sm" className="btn-shine hidden rounded-full md:inline-flex">
+              <Button asChild size="sm" className="hidden rounded-full md:inline-flex">
                 <Link to="/post">
-                  <Sparkles className="mr-1.5 h-3.5 w-3.5" /> Post Idea
+                  Post Idea
                 </Link>
               </Button>
               <DropdownMenu>
