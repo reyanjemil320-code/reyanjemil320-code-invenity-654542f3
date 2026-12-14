@@ -175,6 +175,19 @@ async function run(db: Client): Promise<void> {
     )
   `);
 
+  // Spark reel: demo video clips members post straight to the reel —
+  // no invention row needed. The clip is a link (YouTube or direct file).
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS spark_posts (
+      id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
+      user_id TEXT NOT NULL,
+      video_url TEXT NOT NULL,
+      title TEXT NOT NULL,
+      caption TEXT,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    )
+  `);
+
   // Technical-explanation access: a signed-in member asks the inventor for
   // permission to see how the invention works. pending | approved | denied.
   await db.execute(`
