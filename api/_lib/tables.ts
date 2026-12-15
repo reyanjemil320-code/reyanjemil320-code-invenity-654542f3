@@ -77,6 +77,13 @@ async function run(db: Client): Promise<void> {
     /* column already exists */
   }
 
+  // optional clip on a network post: device video (data URL) or https link
+  try {
+    await db.execute("ALTER TABLE network_posts ADD COLUMN video_url TEXT");
+  } catch {
+    /* column already exists */
+  }
+
   // follow graph (counted on the stats endpoint)
   await db.execute(`
     CREATE TABLE IF NOT EXISTS follows (
@@ -244,6 +251,22 @@ async function run(db: Client): Promise<void> {
   `);
   try {
     await db.execute("CREATE INDEX IF NOT EXISTS idx_post_likes_post ON post_likes (post_id)");
+  } catch {
+    /* index already exists */
+  }
+
+  // Spark reel likes: same shape as post_likes, pointing at spark_posts.
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS spark_likes (
+      id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
+      user_id TEXT NOT NULL,
+      spark_id TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+      UNIQUE(user_id, spark_id)
+    )
+  `);
+  try {
+    await db.execute("CREATE INDEX IF NOT EXISTS idx_spark_likes_spark ON spark_likes (spark_id)");
   } catch {
     /* index already exists */
   }
