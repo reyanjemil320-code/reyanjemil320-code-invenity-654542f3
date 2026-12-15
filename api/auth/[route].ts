@@ -759,6 +759,26 @@ async function handleAdminExtra(req: Request): Promise<Response> {
    row needed. The list is public (it feeds the home page reel and the Spark
    page); posting needs a session; removal is for the owner or an admin. */
 
+/* A chunked device upload (/api/media/:id) is valid for a spark only when
+ * the row exists, is finished, belongs to the caller and is video or image. */
+const MEDIA_PATH_RE = /^\/api\/media\/[0-9a-f-]{16,64}$/i;
+
+async function ownedMediaOk(
+  db: ReturnType<typeof getDb>,
+  url: string,
+  userId: string,
+): Promise<boolean> {
+  if (!MEDIA_PATH_RE.test(url)) return false;
+  const row = await db.execute({
+    sql: "SELECT user_id, mime, status FROM media_objects WHERE id = ? LIMIT 1",
+    args: [url.slice("/api/media/".length)],
+  });
+  const r = row.rows[0] as { user_id: string; mime: string; status: string } | undefined;
+  if (!r || r.status !== "ready") return false;
+  if (r.user_id !== userId) return false;
+  return /^(video|image)\//i.test(r.mime);
+}
+
 async function handleSparkList(): Promise<Response> {
   try {
     const db = getDb();
@@ -810,14 +830,25 @@ async function handleSparkCreate(req: Request): Promise<Response> {
     const body = await req.json().catch(() => null);
     if (!body) return Response.json({ error: "Invalid request body" }, { status: 400 });
 
-    // Three accepted shapes: an https link, a compressed photo data URL
-    // (<=200KB) or a device video data URL (<=4MB after base64).
+    // Four accepted shapes: an https link, a compressed photo data URL
+    // (<=200KB), a device video data URL (<=4MB after base64) or a finished
+    // chunked device upload (/api/media/:id, up to 60MB).
     const videoUrl = strTrim(body.video_url);
     const isImage = /^data:image\//i.test(videoUrl);
     const isVideo = /^data:video\//i.test(videoUrl);
     const isLink = /^https?:\/\/.+/i.test(videoUrl) && videoUrl.length <= 600;
     const sizeOk = isImage ? videoUrl.length <= 200_000 : isVideo ? videoUrl.length <= 4_000_000 : false;
-    if (!(isLink || sizeOk)) {
+    let isUpload = false;
+    if (!isLink && !sizeOk && MEDIA_PATH_RE.test(videoUrl)) {
+      if (!(await ownedMediaOk(db, videoUrl, user.id))) {
+        return Response.json(
+          { error: "That uploaded clip is not ready or not yours — upload it again" },
+          { status: 400 }
+        );
+      }
+      isUpload = true;
+    }
+    if (!(isLink || sizeOk || isUpload)) {
       return Response.json(
         { error: "Upload a video or photo from your device, or paste an https:// link" },
         { status: 400 }
