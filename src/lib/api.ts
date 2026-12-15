@@ -96,6 +96,8 @@ export interface Invention {
   video_url: string | null;
   gallery_urls: string[];
   views: number;
+  // The invention was drafted by the AI Brainstorm engine ("AI brainstormed" badge).
+  ai_brainstormed?: boolean;
   created_at: string;
   author?: { display_name: string | null; username: string | null };
 }
@@ -526,6 +528,60 @@ export async function sendSparkToThread(sparkId: string, threadId: string): Prom
   });
 }
 
+/* ---------- Device video uploads (chunked, up to 60MB) ----------
+ * The clip is sliced in the browser into ~2.4MB base64 pieces, uploaded to
+ * the media endpoints and served back from /api/media/:id with Range
+ * support, so a multi-MB clip actually streams instead of choking a single
+ * request body. */
+export interface UploadProgress {
+  sent: number;
+  total: number;
+}
+
+export async function uploadMediaChunked(
+  file: File,
+  onProgress?: (p: UploadProgress) => void,
+): Promise<string> {
+  const isVideo = file.type.startsWith("video/");
+  const isImage = file.type.startsWith("image/");
+  if (!isVideo && !isImage) throw new Error("Only videos and photos can be uploaded this way");
+  if (file.size > 60_000_000) throw new Error("Clips can be up to 60MB — trim it first");
+  if (file.size < 1) throw new Error("That file is empty");
+
+  const CHUNK_BYTES = 2_400_000; // raw bytes per piece
+  const chunkCount = Math.max(1, Math.ceil(file.size / CHUNK_BYTES));
+
+  const begin = await fetchAuth<{ id: string }>("/api/media-begin", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ mime: file.type, size: file.size, chunks: chunkCount }),
+  });
+
+  const buf = new Uint8Array(await file.arrayBuffer());
+  for (let i = 0; i < chunkCount; i++) {
+    const slice = buf.subarray(i * CHUNK_BYTES, Math.min((i + 1) * CHUNK_BYTES, buf.length));
+    let binary = "";
+    const step = 0x8000;
+    for (let j = 0; j < slice.length; j += step) {
+      binary += String.fromCharCode(...slice.subarray(j, j + step));
+    }
+    const data = btoa(binary);
+    await fetchAuth<{ ok: boolean; received: number }>("/api/media-chunk", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: begin.id, index: i, data }),
+    });
+    onProgress?.({ sent: i + 1, total: chunkCount });
+  }
+
+  const done = await fetchAuth<{ url: string }>("/api/media-finish", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id: begin.id }),
+  });
+  return done.url;
+}
+
 /* Public account card: who this member is + their counters (ideas, posts,
    sparks, followers, following). Powers /inventor/:userId. */
 export interface MemberCard {
@@ -573,6 +629,9 @@ export interface BrainstormConcept {
 export interface BrainstormResult {
   concept: BrainstormConcept;
   engine: "ai" | "template";
+  // When the model was wired in but failed anyway, the server says why —
+  // the page must never claim a smart answer came from a dumb template.
+  ai_error?: string | null;
 }
 
 export async function brainstormIdea(idea: string): Promise<BrainstormResult> {
@@ -581,5 +640,5 @@ export async function brainstormIdea(idea: string): Promise<BrainstormResult> {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ idea }),
   });
-  return { concept: res.concept, engine: res.engine === "ai" ? "ai" : "template" };
+  return { concept: res.concept, engine: res.engine === "ai" ? "ai" : "template", ai_error: res.ai_error ?? null };
 }
