@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
   ArrowUpRight, Heart, Image as ImageIcon, Lightbulb, Link2, Loader2, Mail,
-  MessageCircle, Send, Share2, Trash2, UserCheck, UserPlus,
+  MessageCircle, Send, Share2, Trash2, UserCheck, UserPlus, Video as VideoIcon,
 } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -283,6 +283,16 @@ function PostCard({
         <img src={post.image_url} alt="Post photo" className="max-h-[420px] w-full border-y border-border/40 object-cover" loading="lazy" />
       )}
 
+      {post.video_url && (
+        <video
+          src={post.video_url}
+          controls
+          playsInline
+          preload="metadata"
+          className="max-h-[420px] w-full border-y border-border/40 bg-black object-contain"
+        />
+      )}
+
       {post.invention && (
         <Link
           to={`/inventions/${post.invention.id}`}
@@ -373,8 +383,19 @@ export default function Feed() {
   const [postsLoading, setPostsLoading] = useState(true);
   const [body, setBody] = useState("");
   const [photoFile, setPhotoFile] = useState<File | null>(null);
+  const [videoFile, setVideoFile] = useState<File | null>(null);
   const [posting, setPosting] = useState(false);
   const photoInputRef = useRef<HTMLInputElement>(null);
+  const videoInputRef = useRef<HTMLInputElement>(null);
+
+  /** A device clip travels inside the post as a data URL (kept under 3MB). */
+  const readAsDataUrl = (file: File): Promise<string> =>
+    new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(new Error(`Could not read "${file.name}"`));
+      reader.readAsDataURL(file);
+    });
 
   const loadPosts = useCallback(async () => {
     try {
@@ -433,10 +454,19 @@ export default function Feed() {
         const compressed = await compressImage(photoFile, { maxDimension: 1100, maxBytes: 140_000 });
         imageUrl = compressed.dataUrl;
       }
-      await createNetworkPost({ body: body.trim(), image_url: imageUrl });
+      let videoUrl: string | null = null;
+      if (videoFile) {
+        if (videoFile.size > 2_900_000) {
+          throw new Error("Keep the clip under 3MB — trim or compress it first.");
+        }
+        videoUrl = await readAsDataUrl(videoFile);
+      }
+      await createNetworkPost({ body: body.trim(), image_url: imageUrl, video_url: videoUrl });
       setBody("");
       setPhotoFile(null);
+      setVideoFile(null);
       if (photoInputRef.current) photoInputRef.current.value = "";
+      if (videoInputRef.current) videoInputRef.current.value = "";
       toast.success("Posted to The Network.");
       await loadPosts();
     } catch (err) {
@@ -490,6 +520,20 @@ export default function Feed() {
                     accept="image/*"
                     className="hidden"
                     onChange={(e) => setPhotoFile(e.target.files?.[0] ?? null)}
+                  />
+                  <label
+                    className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-border px-3 py-1.5 text-xs text-muted-foreground transition-smooth hover:border-accent/50 hover:text-accent"
+                    onClick={() => videoInputRef.current?.click()}
+                  >
+                    <VideoIcon className="h-3.5 w-3.5" />
+                    {videoFile ? videoFile.name.slice(0, 18) || "Clip attached" : "Video"}
+                  </label>
+                  <input
+                    ref={videoInputRef}
+                    type="file"
+                    accept="video/*"
+                    className="hidden"
+                    onChange={(e) => setVideoFile(e.target.files?.[0] ?? null)}
                   />
                   <Button size="sm" className="rounded-lg bg-gradient-primary" onClick={submit} disabled={posting || body.trim().length < 2}>
                     {posting ? <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" /> : <Send className="mr-2 h-3.5 w-3.5" />}
