@@ -1018,12 +1018,18 @@ async function handleNetworkCreate(req: Request): Promise<Response> {
       return Response.json({ error: "Photo is too large — try a smaller image" }, { status: 400 });
     }
 
-    // optional video: device clip as a data URL (<=4MB) or an https link
+    // optional video: a chunked device upload (/api/media/<id>), a small
+    // data URL (<=4MB) or an https link
     const videoRaw = typeof body.video_url === "string" ? body.video_url.trim() : "";
     let video: string | null = null;
     if (/^data:video\//i.test(videoRaw)) {
       if (videoRaw.length > 4_000_000) {
-        return Response.json({ error: "Keep the clip under 3MB — trim or compress it first" }, { status: 400 });
+        return Response.json({ error: "Keep data-URL clips under 3MB — bigger clips use the device upload" }, { status: 400 });
+      }
+      video = videoRaw;
+    } else if (MEDIA_PATH_RE.test(videoRaw)) {
+      if (!(await ownedMediaOk(db, videoRaw, user.id, "video"))) {
+        return Response.json({ error: "That uploaded clip is not ready or not yours — upload it again" }, { status: 400 });
       }
       video = videoRaw;
     } else if (/^https?:\/\/.+/i.test(videoRaw) && videoRaw.length <= 600) {
@@ -1692,6 +1698,232 @@ async function handleBrainstorm(req: Request): Promise<Response> {
   }
 }
 
+/* ------------------- chunked media uploads (device clips) ----------------- */
+/* Device videos are bigger than one request body is allowed to be, so the
+   client slices the file into ~2.4MB base64 chunks:
+     POST /api/media-begin  { mime, size, chunks }  -> { id }
+     POST /api/media-chunk  { id, index, data }     -> { ok, received }
+     POST /api/media-finish { id }                  -> { url: /api/media/:id }
+     GET  /api/media/:id                            -> bytes (Range supported)
+   The GET serves slices straight out of media_chunks, so seeking a 60MB
+   clip never loads more than a couple of chunks into memory. */
+
+const MAX_MEDIA_BYTES = 60_000_000; // 60MB per clip
+const MAX_MEDIA_CHUNKS = 40;
+const MEDIA_CHUNK_BASE64_CAP = 4_400_000; // base64 text length per chunk
+const MEDIA_PATH_RE = /^\/api\/media\/[0-9a-f-]{16,64}$/i;
+const BASE64_RE = /^[A-Za-z0-9+/]+={0,2}$/;
+
+type MediaRow = {
+  id: string; user_id: string; mime: string;
+  bytes: number; chunks: number; chunk_bytes: number; status: string;
+};
+
+async function mediaRow(db: Awaited<ReturnType<typeof getDb>>, id: string): Promise<MediaRow | null> {
+  const found = await db.execute({
+    sql: "SELECT id, user_id, mime, bytes, chunks, chunk_bytes, status FROM media_objects WHERE id = ? LIMIT 1",
+    args: [id],
+  });
+  return (found.rows[0] as MediaRow | undefined) ?? null;
+}
+
+/** A same-origin /api/media/<id> clip that is ready and owned by this user. */
+async function ownedMediaOk(
+  db: Awaited<ReturnType<typeof getDb>>,
+  url: string,
+  userId: string,
+  want: "video" | "image",
+): Promise<boolean> {
+  if (!MEDIA_PATH_RE.test(url)) return false;
+  const row = await mediaRow(db, url.slice("/api/media/".length));
+  if (!row || row.status !== "ready") return false;
+  if (row.user_id !== userId) return false;
+  return row.mime.toLowerCase().startsWith(`${want}/`);
+}
+
+async function handleMediaBegin(req: Request): Promise<Response> {
+  if (req.method !== "POST") return Response.json({ error: "Method not allowed" }, { status: 405 });
+  try {
+    const db = getDb();
+    await ensureTables(db);
+    const user = await getSessionUser(db, req);
+    if (!user) return Response.json({ error: "Sign in first" }, { status: 401 });
+
+    const body = await req.json().catch(() => null);
+    const mime = strTrim(body?.mime).toLowerCase();
+    const size = Number(body?.size);
+    const chunks = Number(body?.chunks);
+    if (!/^(video|image)\//.test(mime) || mime.length > 60) {
+      return Response.json({ error: "Only video or image uploads are supported" }, { status: 400 });
+    }
+    if (!Number.isFinite(size) || size < 1 || size > MAX_MEDIA_BYTES) {
+      return Response.json({ error: "Clips can be up to 60MB" }, { status: 400 });
+    }
+    if (!Number.isInteger(chunks) || chunks < 1 || chunks > MAX_MEDIA_CHUNKS) {
+      return Response.json({ error: "Upload plan is invalid — retry" }, { status: 400 });
+    }
+    const chunkBytes = Math.ceil(size / chunks);
+    if (chunkBytes * 1.4 + 200 > MEDIA_CHUNK_BASE64_CAP) {
+      return Response.json({ error: "Upload plan is invalid — retry" }, { status: 400 });
+    }
+
+    const inserted = await db.execute({
+      sql: "INSERT INTO media_objects (user_id, mime, bytes, chunks, chunk_bytes) VALUES (?, ?, ?, ?, ?) RETURNING id",
+      args: [user.id, mime, Math.round(size), chunks, chunkBytes],
+    });
+    const id = String((inserted.rows[0] as { id: string }).id);
+    return Response.json({ id }, { status: 201 });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "unknown error";
+    return Response.json({ error: message }, { status: 500 });
+  }
+}
+
+async function handleMediaChunk(req: Request): Promise<Response> {
+  if (req.method !== "POST") return Response.json({ error: "Method not allowed" }, { status: 405 });
+  try {
+    const db = getDb();
+    await ensureTables(db);
+    const user = await getSessionUser(db, req);
+    if (!user) return Response.json({ error: "Sign in first" }, { status: 401 });
+
+    const body = await req.json().catch(() => null);
+    const id = strTrim(body?.id);
+    const index = Number(body?.index);
+    const data = typeof body?.data === "string" ? body.data : "";
+    const row = id ? await mediaRow(db, id) : null;
+    if (!row) return Response.json({ error: "Unknown upload — start again" }, { status: 404 });
+    if (row.user_id !== user.id) return Response.json({ error: "This upload belongs to another member" }, { status: 403 });
+    if (row.status !== "uploading") return Response.json({ error: "This upload is already finished" }, { status: 409 });
+    if (!Number.isInteger(index) || index < 0 || index >= row.chunks) {
+      return Response.json({ error: "Chunk index out of range" }, { status: 400 });
+    }
+    if (!data || data.length > MEDIA_CHUNK_BASE64_CAP || !BASE64_RE.test(data)) {
+      return Response.json({ error: "Chunk payload is not a valid base64 slice" }, { status: 400 });
+    }
+    await db.execute({
+      sql: "INSERT INTO media_chunks (media_id, idx, data) VALUES (?, ?, ?) ON CONFLICT(media_id, idx) DO UPDATE SET data = excluded.data",
+      args: [row.id, index, data],
+    });
+    const counted = await db.execute({
+      sql: "SELECT COUNT(*) AS n FROM media_chunks WHERE media_id = ?",
+      args: [row.id],
+    });
+    const received = Number((counted.rows[0] as { n: number }).n);
+    return Response.json({ ok: true, received });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "unknown error";
+    return Response.json({ error: message }, { status: 500 });
+  }
+}
+
+async function handleMediaFinish(req: Request): Promise<Response> {
+  if (req.method !== "POST") return Response.json({ error: "Method not allowed" }, { status: 405 });
+  try {
+    const db = getDb();
+    await ensureTables(db);
+    const user = await getSessionUser(db, req);
+    if (!user) return Response.json({ error: "Sign in first" }, { status: 401 });
+
+    const body = await req.json().catch(() => null);
+    const id = strTrim(body?.id);
+    const row = id ? await mediaRow(db, id) : null;
+    if (!row) return Response.json({ error: "Unknown upload — start again" }, { status: 404 });
+    if (row.user_id !== user.id) return Response.json({ error: "This upload belongs to another member" }, { status: 403 });
+    if (row.status === "ready") return Response.json({ url: `/api/media/${row.id}` });
+
+    const counted = await db.execute({
+      sql: "SELECT COUNT(*) AS n FROM media_chunks WHERE media_id = ?",
+      args: [row.id],
+    });
+    const received = Number((counted.rows[0] as { n: number }).n);
+    if (received !== row.chunks) {
+      return Response.json({ error: `Upload incomplete — ${received}/${row.chunks} parts received` }, { status: 409 });
+    }
+    await db.execute({ sql: "UPDATE media_objects SET status = 'ready' WHERE id = ?", args: [row.id] });
+    return Response.json({ url: `/api/media/${row.id}` });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "unknown error";
+    return Response.json({ error: message }, { status: 500 });
+  }
+}
+
+async function handleMediaGet(req: Request): Promise<Response> {
+  if (req.method !== "GET" && req.method !== "HEAD") {
+    return Response.json({ error: "Method not allowed" }, { status: 405 });
+  }
+  try {
+    const db = getDb();
+    const { pathname } = new URL(req.url);
+    const id = pathname.replace(/^\/api\/media\//, "").replace(/\/+$/, "");
+    if (!/^[0-9a-f-]{16,64}$/i.test(id)) {
+      return Response.json({ error: "Unknown media" }, { status: 404 });
+    }
+    const row = await mediaRow(db, id);
+    if (!row || row.status !== "ready") {
+      return Response.json({ error: "Unknown media" }, { status: 404 });
+    }
+
+    const total = row.bytes;
+    const cb = row.chunk_bytes;
+    const baseHeaders: Record<string, string> = {
+      "Content-Type": row.mime,
+      "Accept-Ranges": "bytes",
+      "Cache-Control": "public, max-age=31536000, immutable",
+      ETag: `"media-${row.id}"`,
+    };
+
+    // parse Range: bytes=start-end | bytes=start- | bytes=-suffix
+    const range = req.headers.get("range");
+    let start = 0;
+    let end = total - 1;
+    let partial = false;
+    if (range) {
+      const m = /^bytes=(\d*)-(\d*)$/.exec(range.trim());
+      if (m && (m[1] !== "" || m[2] !== "")) {
+        if (m[1] === "") {
+          const suffix = Math.min(Number(m[2]), total);
+          if (suffix <= 0) return new Response(null, { status: 416, headers: { "Content-Range": `bytes */${total}` } });
+          start = total - suffix;
+          end = total - 1;
+        } else {
+          start = Number(m[1]);
+          end = m[2] === "" ? total - 1 : Math.min(Number(m[2]), total - 1);
+        }
+        if (start >= total || (m[2] !== "" && end < start)) {
+          return new Response(null, { status: 416, headers: { "Content-Range": `bytes */${total}` } });
+        }
+        partial = true;
+      }
+    }
+
+    const first = Math.floor(start / cb);
+    const last = Math.floor(end / cb);
+    const rows = await db.execute({
+      sql: "SELECT idx, data FROM media_chunks WHERE media_id = ? AND idx BETWEEN ? AND ? ORDER BY idx",
+      args: [row.id, first, last],
+    });
+    const buf = Buffer.concat(
+      rows.rows
+        .map((r) => ({ idx: Number((r as { idx: number }).idx), data: String((r as { data: string }).data) }))
+        .sort((a, b) => a.idx - b.idx)
+        .map((r) => Buffer.from(r.data, "base64")),
+    );
+    const slice = buf.subarray(start - first * cb, end - first * cb + 1);
+    const body: Uint8Array = new Uint8Array(slice);
+    const headers: Record<string, string> = {
+      ...baseHeaders,
+      "Content-Length": String(body.byteLength),
+    };
+    if (partial) headers["Content-Range"] = `bytes ${start}-${end}/${total}`;
+    if (req.method === "HEAD") return new Response(null, { status: partial ? 206 : 200, headers });
+    return new Response(body, { status: partial ? 206 : 200, headers });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "unknown error";
+    return Response.json({ error: message }, { status: 500 });
+  }
+}
+
 /* -------------------------------- routing -------------------------------- */
 
 const routes: Record<string, (req: Request) => Promise<Response>> = {
@@ -1724,6 +1956,9 @@ const routes: Record<string, (req: Request) => Promise<Response>> = {
   brainstorm: handleBrainstorm,
   "member-get": handleMemberGet,
   "ai-status": handleAiStatus,
+  "media-begin": handleMediaBegin,
+  "media-chunk": handleMediaChunk,
+  "media-finish": handleMediaFinish,
 };
 
 async function handler(req: Request): Promise<Response> {
@@ -1732,6 +1967,8 @@ async function handler(req: Request): Promise<Response> {
     const path = pathname.replace(/^\/api\//, "").replace(/\/+$/, "");
     const route = routes[path];
     if (route) return await route(req);
+    // dynamic route: /api/media/:id — the assembled chunked upload
+    if (/^media\/[0-9a-f-]{16,64}$/i.test(path)) return await handleMediaGet(req);
     const available = Object.keys(routes).map((k) => `/api/${k}`).join(", ");
     return Response.json(
       { error: `Unknown endpoint: /api/${path}. Available: ${available}` },
