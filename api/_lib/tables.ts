@@ -138,6 +138,14 @@ async function run(db: Client): Promise<void> {
     }
   }
 
+  // AI badge: the invention was drafted by the AI Brainstorm engine and
+  // posted by the member from that draft ("AI brainstormed" badge).
+  try {
+    await db.execute("ALTER TABLE inventions ADD COLUMN ai_brainstormed INTEGER NOT NULL DEFAULT 0");
+  } catch {
+    /* column already exists */
+  }
+
   // votes for Spark Arena
   await db.execute(`
     CREATE TABLE IF NOT EXISTS votes (
@@ -169,7 +177,7 @@ async function run(db: Client): Promise<void> {
 
   // ---------------------------------------------------------------------------
   // The Network — posts published to the feed. Independent of inventions:
-  // an invention only shows up here when the author explicitly attaches it.
+  // an invention only shows up here when the author explicitly attaches one.
   // ---------------------------------------------------------------------------
   await db.execute(`
     CREATE TABLE IF NOT EXISTS network_posts (
@@ -277,6 +285,32 @@ async function run(db: Client): Promise<void> {
     CREATE TABLE IF NOT EXISTS site_settings (
       key TEXT PRIMARY KEY,
       value TEXT NOT NULL
+    )
+  `);
+
+  // Chunked device uploads: big clips (up to 60MB) travel in ~2.4MB base64
+  // pieces, are assembled in Turso, and are served back with Range support
+  // from GET /api/media/:id. Created HERE so every deployment converges on
+  // the same schema — without these tables every media-begin call dies with
+  // "no such table: media_objects".
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS media_objects (
+      id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
+      user_id TEXT NOT NULL,
+      mime TEXT NOT NULL,
+      bytes INTEGER NOT NULL,
+      chunks INTEGER NOT NULL,
+      chunk_bytes INTEGER NOT NULL,
+      status TEXT NOT NULL DEFAULT 'uploading',
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    )
+  `);
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS media_chunks (
+      media_id TEXT NOT NULL,
+      idx INTEGER NOT NULL,
+      data TEXT NOT NULL,
+      PRIMARY KEY (media_id, idx)
     )
   `);
 
