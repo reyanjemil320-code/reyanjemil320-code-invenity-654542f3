@@ -15,6 +15,7 @@
 //   /api/auth/slides-get | /api/auth/slides-set
 //   /api/auth/admin-ban | /api/auth/admin-moderate | /api/auth/admin-extra
 //   /api/auth/spark-list | /api/auth/spark-create | /api/auth/spark-delete
+//   /api/auth/spark-recipients | /api/auth/spark-share
 //   /api/auth/wipe-forensics (temporary diagnostic)
 //
 // The admin controller account is seeded by ensureTables(): a REAL member
@@ -272,30 +273,42 @@ async function handleLikesToggle(req: Request): Promise<Response> {
     const postId = typeof body?.post_id === "string" ? body.post_id : "";
     if (!postId) return Response.json({ error: "Missing post id" }, { status: 400 });
 
+    // The id can point at a network post or a Spark reel clip — the same
+    // heart button serves both feeds.
     const found = await db.execute({
       sql: "SELECT id FROM network_posts WHERE id = ? LIMIT 1",
       args: [postId],
     });
-    if (found.rows.length === 0) return Response.json({ error: "Post not found" }, { status: 404 });
+    let kind: "post" | "spark" | null = found.rows.length > 0 ? "post" : null;
+    if (!kind) {
+      const spark = await db.execute({
+        sql: "SELECT id FROM spark_posts WHERE id = ? LIMIT 1",
+        args: [postId],
+      });
+      if (spark.rows.length > 0) kind = "spark";
+    }
+    if (!kind) return Response.json({ error: "Post not found" }, { status: 404 });
+    const likeTable = kind === "spark" ? "spark_likes" : "post_likes";
+    const likeColumn = kind === "spark" ? "spark_id" : "post_id";
 
     const liked = await db.execute({
-      sql: "SELECT id FROM post_likes WHERE user_id = ? AND post_id = ? LIMIT 1",
+      sql: `SELECT id FROM ${likeTable} WHERE user_id = ? AND ${likeColumn} = ? LIMIT 1`,
       args: [user.id, postId],
     });
     if (liked.rows.length > 0) {
       await db.execute({
-        sql: "DELETE FROM post_likes WHERE user_id = ? AND post_id = ?",
+        sql: `DELETE FROM ${likeTable} WHERE user_id = ? AND ${likeColumn} = ?`,
         args: [user.id, postId],
       });
     } else {
       await db.execute({
-        sql: "INSERT INTO post_likes (user_id, post_id) VALUES (?, ?)",
+        sql: `INSERT INTO ${likeTable} (user_id, ${likeColumn}) VALUES (?, ?)`,
         args: [user.id, postId],
       });
     }
 
     const count = await db.execute({
-      sql: "SELECT COUNT(*) AS c FROM post_likes WHERE post_id = ?",
+      sql: `SELECT COUNT(*) AS c FROM ${likeTable} WHERE ${likeColumn} = ?`,
       args: [postId],
     });
     return Response.json({ liked: liked.rows.length === 0, count: Number((count.rows[0] as { c: number }).c) });
@@ -330,6 +343,14 @@ async function handleLikesSummary(req: Request): Promise<Response> {
         const row = r as { post_id: string; c: number };
         likes[String(row.post_id)] = Number(row.c);
       }
+      const sparkCounts = await db.execute({
+        sql: `SELECT spark_id AS post_id, COUNT(*) AS c FROM spark_likes WHERE spark_id IN (${placeholders}) GROUP BY spark_id`,
+        args: postIds,
+      });
+      for (const r of sparkCounts.rows) {
+        const row = r as { post_id: string; c: number };
+        likes[String(row.post_id)] = Number(row.c);
+      }
     }
 
     const viewer = await getSessionUser(db, req).catch(() => null);
@@ -341,6 +362,11 @@ async function handleLikesSummary(req: Request): Promise<Response> {
           args: [viewer.id, ...postIds],
         });
         liked = mine.rows.map((r) => String((r as { post_id: string }).post_id));
+        const mineSparks = await db.execute({
+          sql: `SELECT spark_id FROM spark_likes WHERE user_id = ? AND spark_id IN (${placeholders})`,
+          args: [viewer.id, ...postIds],
+        });
+        liked = [...liked, ...mineSparks.rows.map((r) => String((r as { spark_id: string }).spark_id))];
       }
       if (authorIds.length > 0) {
         const placeholders = authorIds.map(() => "?").join(",");
@@ -784,9 +810,18 @@ async function handleSparkCreate(req: Request): Promise<Response> {
     const body = await req.json().catch(() => null);
     if (!body) return Response.json({ error: "Invalid request body" }, { status: 400 });
 
+    // Three accepted shapes: an https link, a compressed photo data URL
+    // (<=200KB) or a device video data URL (<=4MB after base64).
     const videoUrl = strTrim(body.video_url);
-    if (!/^https?:\/\/.+/i.test(videoUrl) || videoUrl.length > 600) {
-      return Response.json({ error: "Provide a valid video link starting with https://" }, { status: 400 });
+    const isImage = /^data:image\//i.test(videoUrl);
+    const isVideo = /^data:video\//i.test(videoUrl);
+    const isLink = /^https?:\/\/.+/i.test(videoUrl) && videoUrl.length <= 600;
+    const sizeOk = isImage ? videoUrl.length <= 200_000 : isVideo ? videoUrl.length <= 4_000_000 : false;
+    if (!(isLink || sizeOk)) {
+      return Response.json(
+        { error: "Upload a video or photo from your device, or paste an https:// link" },
+        { status: 400 }
+      );
     }
     const title = strTrim(body.title);
     if (title.length < 2 || title.length > 120) {
@@ -842,6 +877,142 @@ async function handleSparkDelete(req: Request): Promise<Response> {
 /* ------------------------- wipe forensics (diagnostic) -------------------- */
 /* Temporary diagnostic: reveals where the database actually lives and
    whether bootstrap marks survive deployments. */
+/* -------- Spark send: recipients = followed members you chat with -------- */
+/* The send-to sheet on the Spark reel. The only people a spark can be sent
+ * to are members the viewer already follows AND already shares a chat thread
+ * with — the inner circle, exactly as the product promises. */
+async function handleSparkRecipients(req: Request): Promise<Response> {
+  if (req.method !== "POST") {
+    return Response.json({ error: "Method not allowed" }, { status: 405 });
+  }
+  try {
+    const db = getDb();
+    await ensureTables(db);
+
+    const user = await getSessionUser(db, req);
+    if (!user) return Response.json({ error: "Sign in to send sparks" }, { status: 401 });
+
+    // every thread the viewer participates in -> the other member
+    const threads = await db.execute({
+      sql: `SELECT id,
+                   CASE WHEN inventor_id = ? THEN requester_id ELSE inventor_id END AS other_id
+            FROM chat_threads
+            WHERE inventor_id = ? OR requester_id = ?`,
+      args: [user.id, user.id, user.id],
+    });
+    const seen = new Set<string>();
+    const candidates: { thread_id: string; other_id: string }[] = [];
+    for (const r of threads.rows) {
+      const row = r as { id: string; other_id: string };
+      const otherId = String(row.other_id ?? "");
+      if (!otherId || otherId === user.id || seen.has(otherId)) continue;
+      seen.add(otherId);
+      candidates.push({ thread_id: String(row.id), other_id: otherId });
+    }
+
+    // keep only the ones the viewer follows
+    let followings: Set<string> = new Set();
+    if (candidates.length > 0) {
+      const ids = candidates.map((c) => c.other_id);
+      const placeholders = ids.map(() => "?").join(",");
+      const res = await db.execute({
+        sql: `SELECT following_id FROM follows WHERE follower_id = ? AND following_id IN (${placeholders})`,
+        args: [user.id, ...ids],
+      });
+      followings = new Set(res.rows.map((r) => String((r as { following_id: string }).following_id)));
+    }
+    const circle = candidates.filter((c) => followings.has(c.other_id));
+
+    // hydrate the profile info
+    let profiles = new Map<string, { display_name: string | null; username: string | null; avatar_url: string | null }>();
+    if (circle.length > 0) {
+      const ids = circle.map((c) => c.other_id);
+      const placeholders = ids.map(() => "?").join(",");
+      const res = await db.execute({
+        sql: `SELECT user_id, display_name, username, avatar_url FROM profiles WHERE user_id IN (${placeholders})`,
+        args: ids,
+      });
+      for (const r of res.rows) {
+        const row = r as Record<string, unknown>;
+        profiles.set(String(row.user_id), {
+          display_name: row.display_name ? String(row.display_name) : null,
+          username: row.username ? String(row.username) : null,
+          avatar_url: row.avatar_url ? String(row.avatar_url) : null,
+        });
+      }
+    }
+
+    const recipients = circle.map((c) => ({
+      user_id: c.other_id,
+      thread_id: c.thread_id,
+      display_name: profiles.get(c.other_id)?.display_name ?? "Inventor",
+      username: profiles.get(c.other_id)?.username ?? null,
+      avatar_url: profiles.get(c.other_id)?.avatar_url ?? null,
+    }));
+
+    return Response.json({ recipients });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "unknown error";
+    return Response.json({ error: message }, { status: 500 });
+  }
+}
+
+/* Send one spark into an existing chat thread — a chat message carrying the
+ * deep link straight to that clip. */
+async function handleSparkShare(req: Request): Promise<Response> {
+  if (req.method !== "POST") {
+    return Response.json({ error: "Method not allowed" }, { status: 405 });
+  }
+  try {
+    const db = getDb();
+    await ensureTables(db);
+
+    const user = await getSessionUser(db, req);
+    if (!user) return Response.json({ error: "Sign in to send sparks" }, { status: 401 });
+
+    const body = await req.json().catch(() => null);
+    const sparkId = typeof body?.spark_id === "string" ? body.spark_id : "";
+    const threadId = typeof body?.thread_id === "string" ? body.thread_id : "";
+    if (!sparkId || !threadId) return Response.json({ error: "Missing spark or thread id" }, { status: 400 });
+
+    const spark = await db.execute({
+      sql: "SELECT id, title, user_id FROM spark_posts WHERE id = ? LIMIT 1",
+      args: [sparkId],
+    });
+    if (spark.rows.length === 0) return Response.json({ error: "Spark not found" }, { status: 404 });
+    const sparkRow = spark.rows[0] as { title: string; user_id: string };
+
+    const thread = await db.execute({
+      sql: "SELECT id, inventor_id, requester_id FROM chat_threads WHERE id = ? LIMIT 1",
+      args: [threadId],
+    });
+    if (thread.rows.length === 0) return Response.json({ error: "Chat not found" }, { status: 404 });
+    const t = thread.rows[0] as { inventor_id: string; requester_id: string };
+    if (t.inventor_id !== user.id && t.requester_id !== user.id) {
+      return Response.json({ error: "That chat is not yours" }, { status: 403 });
+    }
+
+    const origin = new URL(req.url).origin;
+    const title = sparkRow.title ? String(sparkRow.title) : "a spark";
+    const message = `A spark for you: "${title}" — ${origin}/network/spark?i=${sparkId}`;
+
+    const inserted = await db.execute({
+      sql: "INSERT INTO chat_messages (thread_id, sender_id, body) VALUES (?, ?, ?) RETURNING id, created_at",
+      args: [threadId, user.id, message],
+    });
+    const createdAt = String((inserted.rows[0] as { created_at: string }).created_at);
+    await db.execute({
+      sql: "UPDATE chat_threads SET last_message_at = ? WHERE id = ?",
+      args: [createdAt, threadId],
+    });
+
+    return Response.json({ sent: true }, { status: 201 });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "unknown error";
+    return Response.json({ error: message }, { status: 500 });
+  }
+}
+
 async function handleWipeForensics(): Promise<Response> {
   try {
     const db = getDb();
@@ -890,6 +1061,8 @@ const routes: Record<string, (req: Request) => Promise<Response>> = {
   "spark-list": handleSparkList,
   "spark-create": handleSparkCreate,
   "spark-delete": handleSparkDelete,
+  "spark-recipients": handleSparkRecipients,
+  "spark-share": handleSparkShare,
   "wipe-forensics": handleWipeForensics,
 };
 
