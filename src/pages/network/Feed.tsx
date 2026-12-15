@@ -3,6 +3,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import {
   ArrowUpRight, Heart, Image as ImageIcon, Lightbulb, Link2, Loader2, Mail,
   MessageCircle, Send, Share2, Trash2, UserCheck, UserPlus, Video as VideoIcon,
+  Volume2, VolumeX,
 } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -17,7 +18,7 @@ import {
 import { useAuth } from "@/hooks/useAuth";
 import {
   fetchInvention, createNetworkPost, deleteNetworkPost, fetchNetworkPosts,
-  fetchLikesSummary, toggleLike, toggleFollow, type InventionDetail, type NetworkPost,
+  fetchLikesSummary, toggleLike, toggleFollow, uploadMediaChunked, type InventionDetail, type NetworkPost,
 } from "@/lib/api";
 import { compressImage } from "@/lib/media";
 import { AutoVideo } from "@/components/home/TrendingNow";
@@ -143,6 +144,70 @@ function HomeSpotlight() {
         </div>
       </div>
     </Card>
+  );
+}
+
+/** The clean autoplay clip inside a post card: no native pause/settings
+ * buttons, no format menu — it plays by itself while on screen, loops, and a
+ * tap flips the sound. The frame fits the clip's own shape. */
+function PostVideo({ src }: { src: string }) {
+  const ref = useRef<HTMLVideoElement | null>(null);
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+  const [muted, setMuted] = useState(true);
+  const [ratio, setRatio] = useState<number | null>(null);
+
+  useEffect(() => {
+    const wrap = wrapRef.current;
+    const vid = ref.current;
+    if (!wrap || !vid) return;
+    const io = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) {
+          void vid.play().catch(() => {
+            /* retried on canplay */
+          });
+        } else {
+          vid.pause();
+        }
+      },
+      { threshold: 0.4 },
+    );
+    io.observe(wrap);
+    return () => {
+      io.disconnect();
+      vid.pause();
+    };
+  }, []);
+
+  return (
+    <div
+      ref={wrapRef}
+      className="relative w-full border-y border-border/40 bg-black"
+      style={ratio ? { aspectRatio: String(ratio), maxHeight: 620 } : undefined}
+      onClick={() => setMuted((m) => !m)}
+      data-cursor={muted ? "Sound on" : "Sound off"}
+    >
+      <video
+        ref={ref}
+        src={src}
+        muted={muted}
+        loop
+        playsInline
+        preload="metadata"
+        onLoadedMetadata={(e) => {
+          const v = e.currentTarget;
+          if (v.videoWidth && v.videoHeight) setRatio(v.videoWidth / v.videoHeight);
+          void v.play().catch(() => {});
+        }}
+        onCanPlay={() => {
+          if (ref.current) void ref.current.play().catch(() => {});
+        }}
+        className="h-full w-full cursor-pointer object-contain"
+      />
+      <span className="pointer-events-none absolute right-3 top-3 z-10 inline-flex h-8 w-8 items-center justify-center rounded-full border border-white/20 bg-black/45 text-white/90 backdrop-blur-md">
+        {muted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
+      </span>
+    </div>
   );
 }
 
@@ -283,15 +348,7 @@ function PostCard({
         <img src={post.image_url} alt="Post photo" className="max-h-[420px] w-full border-y border-border/40 object-cover" loading="lazy" />
       )}
 
-      {post.video_url && (
-        <video
-          src={post.video_url}
-          controls
-          playsInline
-          preload="metadata"
-          className="max-h-[420px] w-full border-y border-border/40 bg-black object-contain"
-        />
-      )}
+      {post.video_url && <PostVideo src={post.video_url} />}
 
       {post.invention && (
         <Link
@@ -385,17 +442,9 @@ export default function Feed() {
   const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [videoFile, setVideoFile] = useState<File | null>(null);
   const [posting, setPosting] = useState(false);
+  const [uploadPct, setUploadPct] = useState<number | null>(null);
   const photoInputRef = useRef<HTMLInputElement>(null);
   const videoInputRef = useRef<HTMLInputElement>(null);
-
-  /** A device clip travels inside the post as a data URL (kept under 3MB). */
-  const readAsDataUrl = (file: File): Promise<string> =>
-    new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(String(reader.result));
-      reader.onerror = () => reject(new Error(`Could not read "${file.name}"`));
-      reader.readAsDataURL(file);
-    });
 
   const loadPosts = useCallback(async () => {
     try {
@@ -456,10 +505,13 @@ export default function Feed() {
       }
       let videoUrl: string | null = null;
       if (videoFile) {
-        if (videoFile.size > 2_900_000) {
-          throw new Error("Keep the clip under 3MB — trim or compress it first.");
-        }
-        videoUrl = await readAsDataUrl(videoFile);
+        // real multi-MB device clips ride the chunked same-origin upload —
+        // served back from /api/media/:id with Range support
+        setUploadPct(0);
+        videoUrl = await uploadMediaChunked(videoFile, (p) => {
+          setUploadPct(Math.round((p.sent / p.total) * 100));
+        });
+        setUploadPct(null);
       }
       await createNetworkPost({ body: body.trim(), image_url: imageUrl, video_url: videoUrl });
       setBody("");
@@ -473,6 +525,7 @@ export default function Feed() {
       toast.error(err instanceof Error ? err.message : "Could not publish the post.");
     } finally {
       setPosting(false);
+      setUploadPct(null);
     }
   };
 
@@ -533,11 +586,31 @@ export default function Feed() {
                     type="file"
                     accept="video/*"
                     className="hidden"
-                    onChange={(e) => setVideoFile(e.target.files?.[0] ?? null)}
+                    onChange={(e) => {
+                      const f = e.target.files?.[0] ?? null;
+                      if (f && f.size > 60_000_000) {
+                        toast.error("Clips can be up to 60MB — trim it first.");
+                        return;
+                      }
+                      setVideoFile(f);
+                    }}
                   />
-                  <Button size="sm" className="rounded-lg bg-gradient-primary" onClick={submit} disabled={posting || body.trim().length < 2}>
-                    {posting ? <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" /> : <Send className="mr-2 h-3.5 w-3.5" />}
-                    Post
+                  <Button
+                    size="sm"
+                    className="rounded-lg bg-gradient-primary"
+                    onClick={submit}
+                    disabled={posting || body.trim().length < 2}
+                  >
+                    {posting ? (
+                      <>
+                        <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />
+                        {uploadPct !== null ? `Uploading ${uploadPct}%` : "Posting…"}
+                      </>
+                    ) : (
+                      <>
+                        <Send className="mr-2 h-3.5 w-3.5" /> Post
+                      </>
+                    )}
                   </Button>
                 </div>
               </>

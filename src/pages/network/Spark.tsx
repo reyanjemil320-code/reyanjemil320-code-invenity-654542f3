@@ -11,7 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
   fetchInventions, fetchSparkPosts, fetchLikesSummary, fetchSparkRecipients, sendSparkToThread,
-  toggleFollow, toggleLike, deleteSparkPost, createSparkPost,
+  toggleFollow, toggleLike, deleteSparkPost, createSparkPost, uploadMediaChunked,
   type Invention, type SparkPost, type SparkRecipient,
 } from "@/lib/api";
 import { useAuth } from "@/hooks/useAuth";
@@ -65,8 +65,15 @@ export default function Spark() {
   const [title, setTitle] = useState("");
   const [caption, setCaption] = useState("");
   const [posting, setPosting] = useState(false);
+  const [uploadPct, setUploadPct] = useState<number | null>(null);
   const [mediaFile, setMediaFile] = useState<File | null>(null);
   const mediaInputRef = useRef<HTMLInputElement>(null);
+
+  // every slide fits its own media: width/height per reel key, learned from
+  // the clip or photo itself — phone gets the phone shape, desktop the desktop shape
+  const [ratios, setRatios] = useState<Record<string, number>>({});
+  // thin, non-interactive playback line for the clip in view
+  const [playPct, setPlayPct] = useState(0);
 
   const reelRef = useRef<HTMLDivElement>(null);
   const videoRefs = useRef<Map<number, HTMLVideoElement>>(new Map());
@@ -162,18 +169,27 @@ export default function Spark() {
   }, [buildItems, isAdmin, searchParams, user]);
 
   // play the clip in view, pause the rest — the TikTok behaviour
+  const attemptPlay = (index: number) => {
+    const video = videoRefs.current.get(index);
+    if (!video || index !== activeIndex) return;
+    video.muted = muted;
+    void video.play().catch(() => {
+      /* the poster holds the frame; retried on canplay */
+    });
+  };
+
   useEffect(() => {
+    setPlayPct(0);
     videoRefs.current.forEach((video, index) => {
       if (index === activeIndex) {
         video.currentTime = 0;
-        void video.play().catch(() => {
-          /* autoplay blocked — the controls are there */
-        });
+        attemptPlay(index);
       } else {
         video.pause();
       }
     });
-  }, [activeIndex, items]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeIndex, items, muted]);
 
   // observe which slide is on screen
   useEffect(() => {
@@ -222,10 +238,13 @@ export default function Spark() {
       let videoUrlValue = videoUrl.trim();
       if (mediaFile) {
         if (mediaFile.type.startsWith("video/")) {
-          if (mediaFile.size > 2_900_000) {
-            throw new Error("Keep the clip under 3MB — trim or compress it first.");
-          }
-          videoUrlValue = await readAsDataUrl(mediaFile);
+          // big multi-MB clips travel as a chunked same-origin upload —
+          // the reel then streams them from /api/media/:id with seeking
+          setUploadPct(0);
+          videoUrlValue = await uploadMediaChunked(mediaFile, (p) => {
+            setUploadPct(Math.round((p.sent / p.total) * 100));
+          });
+          setUploadPct(null);
         } else {
           const compressed = await compressImage(mediaFile, { maxDimension: 1100, maxBytes: 190_000 });
           videoUrlValue = compressed.dataUrl;
@@ -268,6 +287,7 @@ export default function Spark() {
       toast.error(err instanceof Error ? err.message : "Could not add the video.");
     } finally {
       setPosting(false);
+      setUploadPct(null);
     }
   };
 
@@ -443,7 +463,7 @@ export default function Spark() {
                   <Film className="mr-1.5 h-3.5 w-3.5" />
                   {mediaFile ? mediaFile.name.slice(0, 22) : "Upload from device"}
                 </Button>
-                <p className="text-xs text-muted-foreground">Clips up to 3MB, any photo — straight from this device.</p>
+                <p className="text-xs text-muted-foreground">Videos up to 60MB, or a photo — straight from this device.</p>
               </div>
               <div>
                 <Label htmlFor="spark-video">…or paste a video link</Label>
@@ -474,12 +494,24 @@ export default function Spark() {
                   maxLength={300}
                 />
               </div>
-              <Button onClick={submitVideo} disabled={posting} className="w-full rounded-lg bg-gradient-primary">
-                {posting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Send className="mr-2 h-4 w-4" />}
-                Add to Spark
+              <Button
+                onClick={submitVideo}
+                disabled={posting}
+                className="w-full rounded-lg bg-gradient-primary"
+              >
+                {posting ? (
+                  <>
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                    {uploadPct !== null ? `Uploading… ${uploadPct}%` : "Adding…"}
+                  </>
+                ) : (
+                  <>
+                    <Send className="mr-2 h-4 w-4" /> Add to Spark
+                  </>
+                )}
               </Button>
               <p className="text-xs text-muted-foreground">
-                The clip plays right in the reel — no invention post needed. Remove it any time; admins moderate too.
+                Clips up to 60MB straight from this device. The clip plays right in the reel — no invention post needed; remove it any time, admins moderate too.
               </p>
             </div>
           </Card>
@@ -574,6 +606,7 @@ export default function Spark() {
           {items.map((item, index) => {
             const ytMatch = item.videoUrl.match(/(?:youtube\.com\/(?:watch\?v=|shorts\/)|youtu\.be\/)([\w-]{6,})/);
             const isPhoto = item.videoUrl.startsWith("data:image/") || /\.(jpe?g|png|gif|webp|avif)(\?|#|$)/i.test(item.videoUrl);
+            const ratio = ratios[item.key];
             const likeCount = item.sparkId ? likes[item.sparkId] ?? 0 : 0;
             const isLiked = item.sparkId ? likedIds.has(item.sparkId) : false;
             const isFollowed = followIds.has(item.author.userId);
@@ -582,9 +615,32 @@ export default function Spark() {
               <div
                 key={item.key}
                 data-index={index}
-                className="relative flex h-full snap-start items-center justify-center px-4 py-6"
+                className="relative flex h-full snap-start items-center justify-center px-3 py-4 md:px-4 md:py-6"
               >
-                <div className="relative aspect-[9/16] max-h-full w-auto max-w-[min(92vw,480px)] overflow-hidden rounded-xl border border-accent/20 bg-black md:aspect-video">
+                {/* the box fits the media's own shape: portrait clips fill the
+                    phone screen, landscape clips own the desktop width */}
+                <div
+                  className={
+                    ytMatch
+                      ? "relative aspect-[9/16] max-h-full w-auto max-w-[min(92vw,480px)] overflow-hidden rounded-xl border border-accent/20 bg-black md:aspect-video"
+                      : "relative overflow-hidden rounded-xl border border-accent/20 bg-black"
+                  }
+                  style={
+                    ytMatch
+                      ? undefined
+                      : ratio && ratio >= 1
+                        ? { aspectRatio: String(ratio), width: "min(92vw, 960px)", maxHeight: "100%" }
+                        : { aspectRatio: String(ratio ?? 9 / 16), height: "100%", maxWidth: "min(92vw, 480px)" }
+                  }
+                  onClick={
+                    !ytMatch && !isPhoto
+                      ? (e) => {
+                          e.stopPropagation();
+                          setMuted((m) => !m);
+                        }
+                      : undefined
+                  }
+                >
                   {ytMatch ? (
                     <iframe
                       key={`${item.key}-${index === activeIndex ? "on" : "off"}`}
@@ -595,7 +651,17 @@ export default function Spark() {
                       allowFullScreen
                     />
                   ) : isPhoto ? (
-                    <img src={item.videoUrl} alt={item.title} className="h-full w-full object-cover" />
+                    <img
+                      src={item.videoUrl}
+                      alt={item.title}
+                      className="h-full w-full object-cover"
+                      onLoad={(e) => {
+                        const img = e.currentTarget;
+                        if (img.naturalWidth && img.naturalHeight) {
+                          setRatios((prev) => ({ ...prev, [item.key]: img.naturalWidth / img.naturalHeight }));
+                        }
+                      }}
+                    />
                   ) : (
                     <video
                       ref={(el) => {
@@ -608,9 +674,29 @@ export default function Spark() {
                       loop
                       playsInline
                       preload={Math.abs(index - activeIndex) <= 1 ? "auto" : "metadata"}
-                      controls
-                      className="h-full w-full object-cover"
+                      onLoadedMetadata={(e) => {
+                        const v = e.currentTarget;
+                        if (v.videoWidth && v.videoHeight) {
+                          setRatios((prev) => ({ ...prev, [item.key]: v.videoWidth / v.videoHeight }));
+                        }
+                        attemptPlay(index);
+                      }}
+                      onCanPlay={() => attemptPlay(index)}
+                      onTimeUpdate={(e) => {
+                        if (index !== activeIndex) return;
+                        const v = e.currentTarget;
+                        setPlayPct(v.duration ? (v.currentTime / v.duration) * 100 : 0);
+                      }}
+                      data-cursor={muted ? "Sound on" : "Sound off"}
+                      className="h-full w-full cursor-pointer object-cover"
                     />
+                  )}
+
+                  {/* playback line — thin, silent, no pause button anywhere */}
+                  {!isPhoto && !ytMatch && (
+                    <div className="pointer-events-none absolute inset-x-0 bottom-0 z-[8] h-[3px] bg-white/10">
+                      <div className="h-full bg-accent" style={{ width: `${playPct}%` }} />
+                    </div>
                   )}
 
                   {/* creator strip — who released this clip */}
