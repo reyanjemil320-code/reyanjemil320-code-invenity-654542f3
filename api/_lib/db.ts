@@ -14,6 +14,20 @@ export function getDb(): Client {
   return client;
 }
 
+export function dbScopeInfo(): {
+  scope: "deployment" | "permanent" | "unknown";
+  host: string;
+  rescue_configured: boolean;
+} {
+  const info = dbUrlInfo();
+  const deployment = info.host.startsWith("dpl-");
+  return {
+    scope: info.kind === "remote" ? (deployment ? "deployment" : "permanent") : "unknown",
+    host: info.host,
+    rescue_configured: !!process.env.DATA_SOURCE_DB_URL,
+  };
+}
+
 export function dbUrlInfo(): { kind: string; host: string } {
   const url = process.env.TURSO_DATABASE_URL ?? "";
   if (url.startsWith("file:")) return { kind: "file", host: "local-file" };
