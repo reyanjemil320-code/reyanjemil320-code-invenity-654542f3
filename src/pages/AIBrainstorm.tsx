@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   Brain, CheckCircle2, CircleDot, Copy, Lightbulb, Loader2, RotateCcw,
@@ -10,7 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { brainstormIdea, type BrainstormConcept } from "@/lib/api";
+import { brainstormIdea, fetchAiStatus, type BrainstormConcept } from "@/lib/api";
 import { toast } from "sonner";
 
 const examples = [
@@ -45,6 +45,22 @@ export default function AIBrainstorm() {
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [concept, setConcept] = useState<BrainstormConcept | null>(null);
+  const [engine, setEngine] = useState<"ai" | "template">("template");
+  const [aiStatus, setAiStatus] = useState<{ configured: boolean; provider: string; model: string } | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchAiStatus()
+      .then((s) => {
+        if (!cancelled) setAiStatus(s);
+      })
+      .catch(() => {
+        /* the badge simply stays hidden */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const run = async (idea: string) => {
     if (loading) return;
@@ -55,7 +71,9 @@ export default function AIBrainstorm() {
     }
     setLoading(true);
     try {
-      setConcept(await brainstormIdea(text));
+      const result = await brainstormIdea(text);
+      setConcept(result.concept);
+      setEngine(result.engine);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "The brainstorm engine did not respond.");
     } finally {
@@ -109,7 +127,27 @@ export default function AIBrainstorm() {
               <h2 className="gold-text font-semibold">AI Brainstorm</h2>
               <p className="text-xs text-muted-foreground">Your AI co-creator for invention ideas</p>
             </div>
+            {aiStatus && (
+              <Badge
+                variant="outline"
+                className={aiStatus.configured
+                  ? "border-accent/50 bg-accent/10 text-accent"
+                  : "border-border/60 text-muted-foreground"}
+                title={aiStatus.configured ? aiStatus.model : undefined}
+              >
+                {aiStatus.configured ? "Model connected" : "Built-in engine"}
+              </Badge>
+            )}
           </Card>
+
+          {aiStatus && !aiStatus.configured && (
+            <Card className="mb-6 border-border/60 p-3 text-xs text-muted-foreground">
+              The built-in engine shapes ideas offline. To plug in a real model, set{" "}
+              <code className="rounded bg-secondary/60 px-1 py-0.5 text-[11px]">HF_TOKEN</code>{" "}
+              in the server environment — the wiring is documented in{" "}
+              <span className="font-medium text-foreground">AI-SETUP.md</span> in the repo.
+            </Card>
+          )}
 
           <div className="text-center">
             <div className="mx-auto mb-6 w-fit">
@@ -167,6 +205,12 @@ export default function AIBrainstorm() {
                     {CATEGORY_LABEL[concept.category] ?? concept.category}
                   </Badge>
                   <Badge variant="outline" className="border-border/60 text-muted-foreground">Brainstorm draft</Badge>
+                  <Badge
+                    variant="outline"
+                    className={engine === "ai" ? "border-accent/40 text-accent" : "border-border/60 text-muted-foreground"}
+                  >
+                    {engine === "ai" ? "AI engine" : "Built-in engine"}
+                  </Badge>
                 </div>
                 <h2 className="gradient-text mt-3 text-2xl font-bold md:text-3xl">{concept.headline}</h2>
                 <p className="mt-3 leading-relaxed text-muted-foreground">{concept.pitch}</p>
