@@ -236,6 +236,7 @@ export interface NetworkPost {
   user_id: string;
   body: string;
   image_url: string | null;
+  video_url?: string | null;
   invention_id: string | null;
   created_at: string;
   hidden?: boolean;
@@ -263,7 +264,7 @@ export async function fetchNetworkPosts(params: { limit?: number; author?: strin
   return res.posts;
 }
 
-export async function createNetworkPost(input: { body: string; image_url?: string | null; invention_id?: string | null }): Promise<{ id: string }> {
+export async function createNetworkPost(input: { body: string; image_url?: string | null; video_url?: string | null; invention_id?: string | null }): Promise<{ id: string }> {
   return fetchAuth("/api/network-create", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -478,7 +479,7 @@ export interface SparkPost {
   title: string;
   caption: string | null;
   created_at: string;
-  author: { display_name: string | null; username: string | null };
+  author: { display_name: string | null; username: string | null; avatar_url?: string | null };
 }
 
 export async function fetchSparkPosts(): Promise<SparkPost[]> {
@@ -502,6 +503,57 @@ export async function deleteSparkPost(id: string): Promise<void> {
   await fetchAuth(`/api/auth/spark-delete?id=${encodeURIComponent(id)}`, { method: "DELETE" });
 }
 
+/* Send a spark to an Invenity member: the recipients are exactly the people
+   the viewer follows AND already chats with — real connections only. */
+export interface SparkRecipient {
+  user_id: string;
+  display_name: string;
+  username: string | null;
+  avatar_url: string | null;
+  thread_id: string | null;
+}
+
+export async function fetchSparkRecipients(): Promise<SparkRecipient[]> {
+  const res = await fetchAuth<{ recipients: SparkRecipient[] }>("/api/auth/spark-recipients", { method: "POST" });
+  return res.recipients ?? [];
+}
+
+export async function sendSparkToThread(sparkId: string, threadId: string): Promise<void> {
+  await fetchAuth("/api/auth/spark-share", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ spark_id: sparkId, thread_id: threadId }),
+  });
+}
+
+/* Public account card: who this member is + their counters (ideas, posts,
+   sparks, followers, following). Powers /inventor/:userId. */
+export interface MemberCard {
+  user_id: string;
+  username: string | null;
+  display_name: string | null;
+  company: string | null;
+  bio: string | null;
+  location: string | null;
+  website: string | null;
+  twitter: string | null;
+  whatsapp: string | null;
+  avatar_url: string | null;
+  member_since: string;
+  counts: { inventions: number; posts: number; sparks: number; followers: number; following: number };
+}
+
+export async function fetchMember(userId: string): Promise<MemberCard> {
+  const res = await fetchJson<{ member: MemberCard }>(`/api/member-get?id=${encodeURIComponent(userId)}`);
+  return res.member;
+}
+
+/* Whether a real model is wired into the brainstorm endpoint (HF key set in
+   the environment). Never exposes the key — just the fact and the model. */
+export async function fetchAiStatus(): Promise<{ configured: boolean; provider: string; model: string }> {
+  return fetchJson("/api/ai-status");
+}
+
 /* ---------- AI brainstorm ---------- */
 
 export interface BrainstormConcept {
@@ -518,11 +570,16 @@ export interface BrainstormConcept {
   questions: string[];
 }
 
-export async function brainstormIdea(idea: string): Promise<BrainstormConcept> {
-  const res = await fetchJson<{ concept: BrainstormConcept }>("/api/brainstorm", {
+export interface BrainstormResult {
+  concept: BrainstormConcept;
+  engine: "ai" | "template";
+}
+
+export async function brainstormIdea(idea: string): Promise<BrainstormResult> {
+  const res = await fetchJson<BrainstormResult>("/api/brainstorm", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ idea }),
   });
-  return res.concept;
+  return { concept: res.concept, engine: res.engine === "ai" ? "ai" : "template" };
 }
