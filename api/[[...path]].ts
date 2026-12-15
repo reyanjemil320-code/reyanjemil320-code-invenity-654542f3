@@ -22,6 +22,7 @@
 //   /api/tech-request-create | tech-requests-list | tech-request-decide
 //   /api/chats-list | chats-messages | chats-send
 //   /api/brainstorm
+//   /api/member-get | /api/ai-status
 // ---------------------------------------------------------------------------
 
 import { randomUUID } from "crypto";
@@ -945,6 +946,7 @@ function rowToNetworkPost(row: Record<string, unknown>) {
     user_id: String(row.user_id),
     body: String(row.body ?? ""),
     image_url: row.image_url ? String(row.image_url) : null,
+    video_url: row.video_url ? String(row.video_url) : null,
     invention_id: row.invention_id ? String(row.invention_id) : null,
     created_at: String(row.created_at ?? ""),
     author: {
@@ -1016,6 +1018,20 @@ async function handleNetworkCreate(req: Request): Promise<Response> {
       return Response.json({ error: "Photo is too large — try a smaller image" }, { status: 400 });
     }
 
+    // optional video: device clip as a data URL (<=4MB) or an https link
+    const videoRaw = typeof body.video_url === "string" ? body.video_url.trim() : "";
+    let video: string | null = null;
+    if (/^data:video\//i.test(videoRaw)) {
+      if (videoRaw.length > 4_000_000) {
+        return Response.json({ error: "Keep the clip under 3MB — trim or compress it first" }, { status: 400 });
+      }
+      video = videoRaw;
+    } else if (/^https?:\/\/.+/i.test(videoRaw) && videoRaw.length <= 600) {
+      video = videoRaw;
+    } else if (videoRaw.length > 0) {
+      return Response.json({ error: "Video must be an uploaded clip or an https:// link" }, { status: 400 });
+    }
+
     let inventionId: string | null = null;
     if (typeof body.invention_id === "string" && body.invention_id) {
       const found = await db.execute({
@@ -1027,8 +1043,8 @@ async function handleNetworkCreate(req: Request): Promise<Response> {
     }
 
     const inserted = await db.execute({
-      sql: "INSERT INTO network_posts (user_id, body, image_url, invention_id) VALUES (?, ?, ?, ?) RETURNING id",
-      args: [user.id, text, image, inventionId],
+      sql: "INSERT INTO network_posts (user_id, body, image_url, invention_id, video_url) VALUES (?, ?, ?, ?, ?) RETURNING id",
+      args: [user.id, text, image, inventionId, video],
     });
     const id = String((inserted.rows[0] as { id: string }).id);
     return Response.json({ id }, { status: 201 });
@@ -1445,6 +1461,158 @@ function cap(s: string): string {
   return s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
 }
 
+/* -------- member card: the public account page data ----------------------- */
+/* GET /api/member-get?id=<user id> — everything the /inventor/:userId page
+ * shows: profile fields plus invention / post / spark counts and the
+ * follower graph, in one call. Public: no session needed. */
+async function handleMemberGet(req: Request): Promise<Response> {
+  try {
+    const db = getDb();
+    await ensureTables(db);
+
+    const url = new URL(req.url);
+    const id = (url.searchParams.get("id") ?? "").trim();
+    if (!id) return Response.json({ error: "Missing member id" }, { status: 400 });
+
+    const profile = await db.execute({
+      sql: `SELECT user_id, username, display_name, company, bio, location,
+                   website, twitter, whatsapp, avatar_url, created_at
+            FROM profiles WHERE user_id = ? LIMIT 1`,
+      args: [id],
+    });
+    if (profile.rows.length === 0) return Response.json({ error: "Member not found" }, { status: 404 });
+    const p = profile.rows[0] as Record<string, unknown>;
+
+    const [inventions, posts, sparks, followers, following] = await Promise.all([
+      db.execute({ sql: "SELECT COUNT(*) AS c FROM inventions WHERE user_id = ? AND hidden = 0", args: [id] }),
+      db.execute({ sql: "SELECT COUNT(*) AS c FROM network_posts WHERE user_id = ? AND hidden = 0", args: [id] }),
+      db.execute({ sql: "SELECT COUNT(*) AS c FROM spark_posts WHERE user_id = ?", args: [id] }),
+      db.execute({ sql: "SELECT COUNT(*) AS c FROM follows WHERE following_id = ?", args: [id] }),
+      db.execute({ sql: "SELECT COUNT(*) AS c FROM follows WHERE follower_id = ?", args: [id] }),
+    ]);
+    const countOf = (r: unknown[]) => Number((r[0] as { c: number }).c);
+
+    const member = {
+      user_id: String(p.user_id),
+      username: p.username ? String(p.username) : null,
+      display_name: p.display_name ? String(p.display_name) : null,
+      company: p.company ? String(p.company) : null,
+      bio: p.bio ? String(p.bio) : null,
+      location: p.location ? String(p.location) : null,
+      website: p.website ? String(p.website) : null,
+      twitter: p.twitter ? String(p.twitter) : null,
+      whatsapp: p.whatsapp ? String(p.whatsapp) : null,
+      avatar_url: p.avatar_url ? String(p.avatar_url) : null,
+      member_since: String(p.created_at ?? ""),
+      counts: {
+        inventions: countOf(inventions.rows),
+        posts: countOf(posts.rows),
+        sparks: countOf(sparks.rows),
+        followers: countOf(followers.rows),
+        following: countOf(following.rows),
+      },
+    };
+
+    return Response.json({ member });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "unknown error";
+    return Response.json({ error: message }, { status: 500 });
+  }
+}
+
+/* -------- AI: status + the real-model hookup ------------------------------ */
+/* One key wired in Vercel (HF_TOKEN / HUGGINGFACE_API_KEY / AI_API_KEY)
+ * switches the whole site's brainstorm to a real model. Never exposed to the
+ * browser — only this fact is public: GET /api/ai-status. */
+function aiConfigured(): { token: string | null; model: string } {
+  const token = process.env.HF_TOKEN || process.env.HUGGINGFACE_API_KEY || process.env.AI_API_KEY || null;
+  const model = strTrim(process.env.AI_MODEL ?? "") || "meta-llama/Llama-3.1-8B-Instruct";
+  return { token, model };
+}
+
+async function handleAiStatus(): Promise<Response> {
+  const { token, model } = aiConfigured();
+  return Response.json({
+    configured: !!token,
+    provider: "huggingface-router",
+    model,
+  });
+}
+
+/* Ask the model for a strict JSON concept. Returns null on any problem —
+ * the template engine stays as the fallback, so the page never breaks. */
+async function aiConcept(idea: string): Promise<Record<string, unknown> | null> {
+  const { token, model } = aiConfigured();
+  if (!token) return null;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 14_000);
+  try {
+    const system = [
+      "You are a product-engineering brainstorm assistant for an inventor community.",
+      "Answer with ONE JSON object, no prose, no code fences, with exactly these keys:",
+      "headline (short title), category (one of: clean_energy, biotech, infrastructure, consumer_goods, agriculture, health_tech, ai_software, transportation, other),",
+      "pitch (2 sentences), problem (2 sentences), solution (2 sentences),",
+      "how_it_works (array of 4 strings, each one step), key_features (array of 5 short strings),",
+      "components (array of 5 hardware/software parts), challenges (array of 3 strings),",
+      "next_steps (array of 4 strings), questions (array of 3 strings for the inventor).",
+      "Base every answer on the inventor's idea text.",
+    ].join(" ");
+
+    const res = await fetch("https://router.huggingface.co/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      signal: controller.signal,
+      body: JSON.stringify({
+        model,
+        messages: [
+          { role: "system", content: system },
+          { role: "user", content: idea.slice(0, 600) },
+        ],
+        max_tokens: 900,
+        temperature: 0.7,
+      }),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { choices?: { message?: { content?: string } }[] };
+    const text = data.choices?.[0]?.message?.content ?? "";
+    const cleaned = text.replace(/```[a-z]*\n?/gi, "").trim();
+    const start = cleaned.indexOf("{");
+    const end = cleaned.lastIndexOf("}");
+    if (start < 0 || end <= start) return null;
+    const parsed = JSON.parse(cleaned.slice(start, end + 1)) as Record<string, unknown>;
+
+    // accept only well-formed fields; anything else falls back to template
+    const stringOk = (v: unknown, max: number) => typeof v === "string" && v.trim().length > 0 && v.length <= max;
+    const listOk = (v: unknown, min: number, max: number) =>
+      Array.isArray(v) && v.length >= min && v.length <= max && v.every((x) => typeof x === "string" && x.trim());
+
+    const checked: Record<string, unknown> = {};
+    if (stringOk(parsed.headline, 120)) checked.headline = parsed.headline;
+    if (stringOk(parsed.pitch, 600)) checked.pitch = parsed.pitch;
+    if (stringOk(parsed.problem, 800)) checked.problem = parsed.problem;
+    if (stringOk(parsed.solution, 800)) checked.solution = parsed.solution;
+    if (typeof parsed.category === "string" && CATEGORIES.has(parsed.category)) checked.category = parsed.category;
+    if (listOk(parsed.how_it_works, 2, 8)) checked.how_it_works = parsed.how_it_works;
+    if (listOk(parsed.key_features, 2, 10)) checked.key_features = parsed.key_features;
+    if (listOk(parsed.components, 2, 10)) checked.components = parsed.components;
+    if (listOk(parsed.challenges, 1, 8)) checked.challenges = parsed.challenges;
+    if (listOk(parsed.next_steps, 2, 8)) checked.next_steps = parsed.next_steps;
+    if (listOk(parsed.questions, 1, 8)) checked.questions = parsed.questions;
+
+    // only trust the model when it produced the essentials
+    if (!("headline" in checked) || !("pitch" in checked) || !("problem" in checked)) return null;
+    return checked;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function handleBrainstorm(req: Request): Promise<Response> {
   if (req.method !== "POST") {
     return Response.json({ error: "Method not allowed" }, { status: 405 });
@@ -1506,7 +1674,18 @@ async function handleBrainstorm(req: Request): Promise<Response> {
       ],
     };
 
-    return Response.json({ concept });
+    // If a real model is wired in (server-side key), let it refine the
+    // concept; the template above stays as the fallback for every field.
+    const ai = await aiConcept(idea);
+    let engine: "ai" | "template" = "template";
+    if (ai) {
+      for (const [k, v] of Object.entries(ai)) {
+        (concept as Record<string, unknown>)[k] = v;
+      }
+      engine = "ai";
+    }
+
+    return Response.json({ concept, engine });
   } catch (err) {
     const message = err instanceof Error ? err.message : "unknown error";
     return Response.json({ error: message }, { status: 500 });
@@ -1543,6 +1722,8 @@ const routes: Record<string, (req: Request) => Promise<Response>> = {
   "chats-messages": handleChatsMessages,
   "chats-send": handleChatsSend,
   brainstorm: handleBrainstorm,
+  "member-get": handleMemberGet,
+  "ai-status": handleAiStatus,
 };
 
 async function handler(req: Request): Promise<Response> {
