@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Card } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import {
@@ -17,6 +18,7 @@ import {
   Lightbulb,
   AlertCircle,
   CheckCircle2,
+  Brain,
   Link as LinkIcon,
 } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
@@ -72,6 +74,19 @@ const schema = z.object({
 
 type FieldErrors = Record<string, string>;
 
+// Same list as the zod enum above — used when applying a brainstorm draft.
+const VALID_CATEGORIES = [
+  "clean_energy",
+  "biotech",
+  "infrastructure",
+  "consumer_goods",
+  "agriculture",
+  "health_tech",
+  "ai_software",
+  "transportation",
+  "other",
+];
+
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024; // 8MB source file (compressed before upload)
 
 export default function PostInvention() {
@@ -96,6 +111,35 @@ export default function PostInvention() {
     current_milestone: "",
     video_url: "",
   });
+
+  // An AI Brainstorm draft handed over from /ai-brainstorm prefills the
+  // whole form; the published idea is then flagged "AI brainstormed".
+  const [aiDrafted, setAiDrafted] = useState(false);
+  useEffect(() => {
+    const raw = sessionStorage.getItem("invenity:brainstorm-draft");
+    if (!raw) return;
+    sessionStorage.removeItem("invenity:brainstorm-draft");
+    try {
+      const d = JSON.parse(raw) as {
+        title?: string;
+        description?: string;
+        category?: string;
+        technical_details?: string;
+        ai_brainstormed?: boolean;
+      };
+      setForm((f) => ({
+        ...f,
+        title: typeof d.title === "string" ? d.title : f.title,
+        description: typeof d.description === "string" ? d.description : f.description,
+        category: d.category && VALID_CATEGORIES.includes(d.category) ? d.category : f.category,
+        technical_details: typeof d.technical_details === "string" ? d.technical_details : f.technical_details,
+      }));
+      if (d.ai_brainstormed) setAiDrafted(true);
+      toast.success("AI brainstorm draft loaded — add your pictures and publish.");
+    } catch {
+      /* ignore a malformed draft */
+    }
+  }, []);
 
   const update = (k: keyof typeof form, v: string) => {
     setForm({ ...form, [k]: v });
@@ -185,6 +229,7 @@ export default function PostInvention() {
           patent_status: parsed.data.patent_status || "",
           current_milestone: parsed.data.current_milestone || "",
           video_url: parsed.data.video_url || "",
+          ai_brainstormed: aiDrafted,
           cover_image_url: cover?.dataUrl ?? null,
           gallery_urls: gallery,
         }),
@@ -220,6 +265,11 @@ export default function PostInvention() {
           <div className="animate-rise mb-8">
             <h1 className="gradient-text mb-2 text-3xl font-bold md:text-4xl">Post an Invention</h1>
             <p className="text-muted-foreground">Share your idea with the Invenity community.</p>
+            {aiDrafted && (
+              <Badge className="mt-3 border border-accent/50 bg-accent/15 text-accent" variant="outline">
+                <Brain className="mr-1.5 h-3.5 w-3.5" /> AI brainstormed — prefilled from your AI Brainstorm
+              </Badge>
+            )}
           </div>
 
           {formError && (

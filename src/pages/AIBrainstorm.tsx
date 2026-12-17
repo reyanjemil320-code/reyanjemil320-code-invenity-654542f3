@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import {
   Brain, CheckCircle2, CircleDot, Copy, Lightbulb, Loader2, RotateCcw,
   ArrowRight, Wrench,
@@ -42,10 +42,12 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 }
 
 export default function AIBrainstorm() {
+  const navigate = useNavigate();
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [concept, setConcept] = useState<BrainstormConcept | null>(null);
   const [engine, setEngine] = useState<"ai" | "template">("template");
+  const [aiError, setAiError] = useState<string | null>(null);
   const [aiStatus, setAiStatus] = useState<{ configured: boolean; provider: string; model: string } | null>(null);
 
   useEffect(() => {
@@ -74,10 +76,52 @@ export default function AIBrainstorm() {
       const result = await brainstormIdea(text);
       setConcept(result.concept);
       setEngine(result.engine);
+      setAiError(result.ai_error ?? null);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "The brainstorm engine did not respond.");
     } finally {
       setLoading(false);
+    }
+  };
+
+  /** Hand the whole concept to the post form: it prefills everything,
+   * the inventor only adds pictures/details, and the published idea
+   * carries the "AI brainstormed" badge automatically. */
+  const postAsIdea = () => {
+    if (!concept) return;
+    const howItWorks = concept.how_it_works.map((s, i) => `${i + 1}. ${s}`).join("\n");
+    const draft = {
+      title: concept.headline.slice(0, 120),
+      description: [
+        concept.pitch,
+        "",
+        `Problem: ${concept.problem}`,
+        `Solution: ${concept.solution}`,
+        "",
+        "How it works:",
+        howItWorks,
+      ].join("\n").slice(0, 3000),
+      category: concept.category,
+      technical_details: [
+        "Key features:",
+        ...concept.key_features.map((s) => `- ${s}`),
+        "",
+        "Suggested components:",
+        ...concept.components.map((s) => `- ${s}`),
+        "",
+        "Challenges to solve:",
+        ...concept.challenges.map((s) => `- ${s}`),
+        "",
+        "Next steps:",
+        ...concept.next_steps.map((s, i) => `${i + 1}. ${s}`),
+      ].join("\n").slice(0, 3000),
+      ai_brainstormed: true,
+    };
+    try {
+      sessionStorage.setItem("invenity:brainstorm-draft", JSON.stringify(draft));
+      navigate("/post");
+    } catch {
+      toast.error("Could not hand the draft over — try again.");
     }
   };
 
@@ -149,6 +193,16 @@ export default function AIBrainstorm() {
             </Card>
           )}
 
+          {aiStatus?.configured && concept && !loading && engine === "template" && (
+            <Card className="mb-6 border-warning/40 bg-warning/5 p-3 text-xs text-warning">
+              <span className="font-semibold">Honest report:</span> your HF key is connected
+              ({aiStatus.model}), but the model call failed just now
+              {aiError ? <> — <span className="opacity-80">{aiError}</span></> : null}. This draft came
+              from the built-in engine instead. Try again; if it keeps failing, check the key's
+              "Make calls to Inference Providers" permission on Hugging Face.
+            </Card>
+          )}
+
           <div className="text-center">
             <div className="mx-auto mb-6 w-fit">
               <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-3xl border border-accent/40 bg-accent/10">
@@ -211,6 +265,9 @@ export default function AIBrainstorm() {
                   >
                     {engine === "ai" ? "AI engine" : "Built-in engine"}
                   </Badge>
+                  <Badge variant="outline" className="border-accent/30 text-accent/80">
+                    Posts with the "AI brainstormed" badge
+                  </Badge>
                 </div>
                 <h2 className="gradient-text mt-3 text-2xl font-bold md:text-3xl">{concept.headline}</h2>
                 <p className="mt-3 leading-relaxed text-muted-foreground">{concept.pitch}</p>
@@ -270,20 +327,18 @@ export default function AIBrainstorm() {
                 </Section>
 
                 <div className="flex flex-wrap gap-3 border-t border-border/40 pt-5">
+                  <Button onClick={postAsIdea} className="btn-shine rounded-full bg-gradient-primary">
+                    <Lightbulb className="mr-2 h-4 w-4" /> Post it as an idea
+                  </Button>
                   <Button onClick={copy} variant="outline" className="rounded-full border-accent/40 hover:border-accent hover:text-accent">
                     <Copy className="mr-2 h-4 w-4" /> Copy the concept
                   </Button>
                   <Button
                     variant="outline"
                     className="rounded-full"
-                    onClick={() => { setConcept(null); setInput(""); }}
+                    onClick={() => { setConcept(null); setInput(""); setAiError(null); }}
                   >
                     <RotateCcw className="mr-2 h-4 w-4" /> Brainstorm another
-                  </Button>
-                  <Button asChild className="btn-shine rounded-full bg-gradient-primary">
-                    <Link to="/post">
-                      <Lightbulb className="mr-2 h-4 w-4" /> Post an invention
-                    </Link>
                   </Button>
                 </div>
               </div>
