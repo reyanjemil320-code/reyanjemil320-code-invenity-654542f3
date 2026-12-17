@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { Search, MapPin, Eye, Lightbulb, Users } from "lucide-react";
+import { Search, MapPin, Eye, Lightbulb, Users, Brain } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
 import { Card } from "@/components/ui/card";
@@ -160,6 +160,14 @@ export default function Browse() {
                       >
                         {statusLabel[inv.status]?.label ?? inv.status}
                       </Badge>
+                      {inv.ai_brainstormed && (
+                        <Badge
+                          className="absolute right-3 top-3 border border-accent/60 bg-black/55 text-accent backdrop-blur-sm"
+                          variant="outline"
+                        >
+                          <Brain className="mr-1 h-3 w-3" /> AI brainstormed
+                        </Badge>
+                      )}
                     </div>
                     <div className="p-5">
                       <div className="mb-1 text-xs font-semibold uppercase tracking-wider gold-text">
