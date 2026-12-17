@@ -68,7 +68,6 @@ export const Logo = forwardRef<HTMLButtonElement, LogoProps>(
             viewBox={`0 0 ${W} ${H}`}
             role="img"
             aria-hidden="true"
-            draggable={false}
             className={`iv-bulb ${sizeMap[size].img} select-none text-accent transition-transform duration-500 ${size === "xl" ? "" : "group-hover:scale-105"}`}
           >
             {/* filament web - the neural network traced from the artwork */}

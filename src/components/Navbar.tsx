@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { Menu, X, LogOut, User, Shield } from "lucide-react";
+import { Menu, X, LogOut, User, Shield, UserPlus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { LogoConstellation } from "./LogoConstellation";
 import { ThemeToggle } from "./ThemeToggle";
@@ -13,6 +13,26 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { toast } from "sonner";
+
+/** Share the site outside the app: native share sheet when the device has
+ * one (phones), clipboard fallback on desktop. */
+async function inviteFriends() {
+  const url = "https://invenity.vercel.app/";
+  const text = "Join me on INVENITY — the network where inventors share ideas, sparks and real builds.";
+  const nav: Navigator | undefined = typeof navigator !== "undefined" ? navigator : undefined;
+  try {
+    if (nav && "share" in nav) {
+      await nav.share({ title: "INVENITY", text, url });
+      return;
+    }
+    await nav!.clipboard.writeText(`${text} ${url}`);
+    toast.success("Invite link copied — paste it anywhere to bring inventors in.");
+  } catch (err) {
+    if (err instanceof Error && err.name === "AbortError") return; // dismissed sheet
+    toast.error("Could not open the invite sheet — copy " + url + " manually.");
+  }
+}
 
 const navLinks = [
   { label: "Home", path: "/" },
@@ -78,6 +98,15 @@ export function Navbar() {
         </nav>
 
         <div className="flex items-center gap-2">
+          <Button
+            variant="ghost"
+            size="sm"
+            className="hidden rounded-full text-accent hover:bg-accent/10 hover:text-accent lg:inline-flex"
+            onClick={() => void inviteFriends()}
+            data-cursor="Invite inventors"
+          >
+            <UserPlus className="mr-1.5 h-4 w-4" /> Invite
+          </Button>
           <ThemeToggle />
           {user ? (
             <>
@@ -164,6 +193,13 @@ export function Navbar() {
                 Sign In
               </Link>
             )}
+            <button
+              type="button"
+              onClick={() => void inviteFriends()}
+              className="flex items-center gap-2 rounded-xl border border-accent/40 px-4 py-3 text-sm font-semibold text-accent"
+            >
+              <UserPlus className="h-4 w-4" /> Invite a friend to INVENITY
+            </button>
           </nav>
         </div>
       )}
