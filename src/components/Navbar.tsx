@@ -12,7 +12,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { NotificationsBell } from "./NotificationsBell";
 import { toast } from "sonner";
 
 /** Share the site outside the app: native share sheet when the device has
@@ -98,6 +99,7 @@ export function Navbar() {
         </nav>
 
         <div className="flex items-center gap-2">
+          {user && <NotificationsBell />}
           <Button
             variant="ghost"
             size="sm"
@@ -119,6 +121,7 @@ export function Navbar() {
                 <DropdownMenuTrigger asChild>
                   <Button variant="ghost" size="icon" className="rounded-full">
                     <Avatar className="h-8 w-8 ring-2 ring-accent/50 transition-smooth hover:ring-accent">
+                      {user.avatar_url && <AvatarImage src={user.avatar_url} alt={(user.displayName || user.email)} />}
                       <AvatarFallback className="bg-primary/15 text-xs font-bold text-primary">
                         {(user.displayName || user.email || "?").charAt(0).toUpperCase()}
                       </AvatarFallback>

@@ -1,7 +1,5 @@
-import { forwardRef, useState } from "react";
+import { forwardRef, useId } from "react";
 import { useNavigate } from "react-router-dom";
-import { BULB_ART as bulbUrl } from "@/assets/bulb-art";
-import { BULB_NODES, BULB_EDGES } from "@/assets/bulb-graph";
 
 interface LogoProps {
   showText?: boolean;
@@ -9,26 +7,34 @@ interface LogoProps {
 }
 
 /**
- * INVENITY emblem - the golden neural-network lightbulb, rendered as a
- * crisp inline SVG traced from the actual bulb-graph data (the same node
- * mesh that powers the animated hero emblem), so the mark is identical
- * everywhere: navbar, footer, home hero, auth and reset pages.
+ * INVENITY emblem — a crisp vector mark drawn in pure SVG: the golden
+ * neural-network lightbulb. No bitmap, so it is razor sharp on every
+ * screen and every size: navbar, footer, home hero, auth pages.
+ *
+ * Anatomy (48 x 64 box):
+ *   - glass: a rounded bulb silhouette with a gold gradient stroke
+ *   - filament web: the triangulated neural mesh (nodes + synapses)
+ *   - base: three screw threads and the contact tip
+ *   - glow: a soft radial halo behind the glass
  */
 const W = 48;
 const H = 64;
 
+// glass outline: bulb circle meets a tapered neck, closed flat at the base
+const GLASS =
+  "M24 6 C33.4 6 41 13.6 41 23 C41 29.2 37.6 33.4 34.4 36.8 C32.6 38.7 31.5 40.3 31.5 42 L16.5 42 C16.5 40.3 15.4 38.7 13.6 36.8 C10.4 33.4 7 29.2 7 23 C7 13.6 14.6 6 24 6 Z";
+
 export const Logo = forwardRef<HTMLButtonElement, LogoProps>(
   ({ showText = true, size = "md" }, ref) => {
     const navigate = useNavigate();
-    // the official artwork is the mark whenever it is available;
-    // a fresh clone without the PNG falls back to the same mesh as SVG
-    const [artOk, setArtOk] = useState(!!bulbUrl);
+    const gradId = useId().replace(/[:]/g, "");
+    const glowId = useId().replace(/[:]/g, "");
 
     const sizeMap = {
-      sm: { img: "h-7 w-auto", text: "text-base" },
-      md: { img: "h-9 w-auto", text: "text-xl" },
-      lg: { img: "h-16 w-auto", text: "text-2xl" },
-      xl: { img: "h-full max-h-24 w-auto", text: "text-4xl" },
+      sm: { box: "h-7", text: "text-base" },
+      md: { box: "h-9", text: "text-xl" },
+      lg: { box: "h-16", text: "text-2xl" },
+      xl: { box: "h-full max-h-24", text: "text-4xl" },
     };
 
     return (
@@ -55,37 +61,51 @@ export const Logo = forwardRef<HTMLButtonElement, LogoProps>(
           }
         `}</style>
 
-        {bulbUrl && artOk ? (
-          <img
-            src={bulbUrl}
-            alt="Invenity golden neural-network lightbulb"
-            draggable={false}
-            onError={() => setArtOk(false)}
-            className={`iv-bulb ${sizeMap[size].img} ${size === "xl" ? "max-h-full" : ""} w-auto select-none transition-transform duration-500 ${size === "xl" ? "" : "group-hover:scale-105"}`}
-          />
-        ) : (
-          <svg
-            viewBox={`0 0 ${W} ${H}`}
-            role="img"
-            aria-hidden="true"
-            className={`iv-bulb ${sizeMap[size].img} select-none text-accent transition-transform duration-500 ${size === "xl" ? "" : "group-hover:scale-105"}`}
-          >
-            {/* filament web - the neural network traced from the artwork */}
-            <g stroke="currentColor" strokeWidth={0.9} strokeLinecap="round" opacity={0.8}>
-              {BULB_EDGES.map(([a, b], i) => {
-                const [ax, ay] = BULB_NODES[a];
-                const [bx, by] = BULB_NODES[b];
-                return <line key={i} x1={ax * W} y1={ay * H} x2={bx * W} y2={by * H} />;
-              })}
-            </g>
-            {/* synapse dots */}
-            <g fill="currentColor">
-              {BULB_NODES.map(([nx, ny], i) => (
-                <circle key={i} cx={nx * W} cy={ny * H} r={0.85} />
-              ))}
-            </g>
-          </svg>
-        )}
+        <svg
+          viewBox={`0 0 ${W} ${H}`}
+          role="img"
+          aria-label="Invenity golden neural-network lightbulb"
+          className={`iv-bulb ${sizeMap[size].box} w-auto select-none transition-transform duration-500 group-hover:scale-105`}
+        >
+          <defs>
+            <linearGradient id={`gold-${gradId}`} x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stopColor="#FFE9A8" />
+              <stop offset="45%" stopColor="#F5C542" />
+              <stop offset="100%" stopColor="#C9962A" />
+            </linearGradient>
+            <radialGradient id={`halo-${glowId}`} cx="50%" cy="38%" r="55%">
+              <stop offset="0%" stopColor="#F5C542" stopOpacity="0.30" />
+              <stop offset="70%" stopColor="#F5C542" stopOpacity="0.10" />
+              <stop offset="100%" stopColor="#F5C542" stopOpacity="0" />
+            </radialGradient>
+          </defs>
+
+          {/* soft halo behind the glass */}
+          <ellipse cx="24" cy="26" rx="20" ry="23" fill={`url(#halo-${glowId})`} />
+
+          {/* neural filament web inside the glass */}
+          <g stroke={`url(#gold-${gradId})`} strokeWidth={0.8} strokeLinecap="round" opacity={0.75}>
+            <path d="M24 12 L31 18 L28 26 L18 24 L24 12 M31 18 L36 24 M28 26 L34 31 M18 24 L14 31 M18 24 L24 30 L28 26 M24 30 L31 36 M24 30 L18 36" fill="none" />
+          </g>
+          <g fill={`url(#gold-${gradId})`}>
+            {[[24, 12], [31, 18], [28, 26], [18, 24], [36, 24], [34, 31], [14, 31], [24, 30], [31, 36], [18, 36]].map(
+              ([cx, cy], i) => (
+                <circle key={i} cx={cx} cy={cy} r={1.15} />
+              ),
+            )}
+          </g>
+
+          {/* glass outline on top so the web reads inside the bulb */}
+          <path d={GLASS} fill="none" stroke={`url(#gold-${gradId})`} strokeWidth={2.2} strokeLinejoin="round" />
+
+          {/* screw base — three threads + contact tip */}
+          <g stroke={`url(#gold-${gradId})`} strokeWidth={1.8} strokeLinecap="round">
+            <line x1="15.5" y1="45.5" x2="32.5" y2="45.5" />
+            <line x1="16.5" y1="49" x2="31.5" y2="49" />
+            <line x1="18" y1="52.5" x2="30" y2="52.5" />
+          </g>
+          <path d="M21.5 55.5 L26.5 55.5 L25.2 59 L22.8 59 Z" fill={`url(#gold-${gradId})`} />
+        </svg>
 
         {showText && (
           <span className={`${sizeMap[size].text} font-bold tracking-tight`}>
