@@ -77,6 +77,7 @@ function rowToInventionWithAuthor(row: Record<string, unknown>) {
     video_url: row.video_url ? String(row.video_url) : null,
     gallery_urls: parseGallery(row.gallery_urls),
     views: Number(row.views ?? 0),
+    ai_brainstormed: Number(row.ai_brainstormed ?? 0) === 1,
     created_at: String(row.created_at ?? ""),
     author: {
       display_name: row.author_name ? String(row.author_name) : null,
@@ -104,6 +105,7 @@ function rowToInventionBase(row: Record<string, unknown>) {
     video_url: row.video_url ? String(row.video_url) : null,
     gallery_urls: parseGallery(row.gallery_urls),
     views: Number(row.views ?? 0),
+    ai_brainstormed: Number(row.ai_brainstormed ?? 0) === 1,
     created_at: String(row.created_at ?? ""),
   };
 }
@@ -471,13 +473,14 @@ async function handleInventionsCreate(req: Request): Promise<Response> {
       ? (body.gallery_urls as unknown[]).filter((u) => dataUrlOk(u, MAX_DATA_URL)).map(String).slice(0, 6)
       : [];
     const videoUrl = typeof body.video_url === "string" && /^https:\/\//.test(body.video_url) ? body.video_url : null;
+    const aiBrainstormed = body.ai_brainstormed === true;
 
     const id = randomUUID();
     await db.execute({
       sql: `INSERT INTO inventions
         (id, user_id, title, description, category, status, location, technical_details, use_case,
-         industrial_application, patent_status, current_milestone, cover_image_url, video_url, gallery_urls)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         industrial_application, patent_status, current_milestone, cover_image_url, video_url, gallery_urls, ai_brainstormed)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       args: [
         id,
         user.id,
@@ -494,6 +497,7 @@ async function handleInventionsCreate(req: Request): Promise<Response> {
         cover,
         videoUrl,
         gallery.length ? JSON.stringify(gallery) : null,
+        aiBrainstormed ? 1 : 0,
       ],
     });
 
@@ -1532,7 +1536,9 @@ async function handleMemberGet(req: Request): Promise<Response> {
  * browser — only this fact is public: GET /api/ai-status. */
 function aiConfigured(): { token: string | null; model: string } {
   const token = process.env.HF_TOKEN || process.env.HUGGINGFACE_API_KEY || process.env.AI_API_KEY || null;
-  const model = strTrim(process.env.AI_MODEL ?? "") || "meta-llama/Llama-3.1-8B-Instruct";
+  // A 70B-class model produces genuinely useful engineering concepts; the
+  // old 8B default answered in vague generalities ("it's stupid").
+  const model = strTrim(process.env.AI_MODEL ?? "") || "meta-llama/Llama-3.3-70B-Instruct";
   return { token, model };
 }
 
@@ -1545,14 +1551,15 @@ async function handleAiStatus(): Promise<Response> {
   });
 }
 
-/* Ask the model for a strict JSON concept. Returns null on any problem —
- * the template engine stays as the fallback, so the page never breaks. */
-async function aiConcept(idea: string): Promise<Record<string, unknown> | null> {
+/* Ask the model for a strict JSON concept. Returns a result object that says
+ * WHY it failed when it fails — the page must be able to tell the inventor
+ * the model call went wrong instead of silently serving the template. */
+async function aiConcept(idea: string): Promise<{ ok: true; data: Record<string, unknown> } | { ok: false; error: string }> {
   const { token, model } = aiConfigured();
-  if (!token) return null;
+  if (!token) return { ok: false, error: "no-key" };
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 14_000);
+  const timer = setTimeout(() => controller.abort(), 20_000);
   try {
     const system = [
       "You are a product-engineering brainstorm assistant for an inventor community.",
@@ -1578,18 +1585,29 @@ async function aiConcept(idea: string): Promise<Record<string, unknown> | null> 
           { role: "system", content: system },
           { role: "user", content: idea.slice(0, 600) },
         ],
-        max_tokens: 900,
-        temperature: 0.7,
+        max_tokens: 1400,
+        temperature: 0.65,
       }),
     });
-    if (!res.ok) return null;
+    if (!res.ok) {
+      let detail = `model HTTP ${res.status}`;
+      try {
+        const errJson = (await res.json()) as { error?: { message?: string } | string };
+        const m = typeof errJson.error === "string" ? errJson.error : errJson.error?.message;
+        if (m) detail = m.slice(0, 160);
+      } catch {
+        /* keep the HTTP-code reason */
+      }
+      return { ok: false, error: detail };
+    }
     const data = (await res.json()) as { choices?: { message?: { content?: string } }[] };
     const text = data.choices?.[0]?.message?.content ?? "";
     const cleaned = text.replace(/```[a-z]*\n?/gi, "").trim();
     const start = cleaned.indexOf("{");
     const end = cleaned.lastIndexOf("}");
-    if (start < 0 || end <= start) return null;
+    if (start < 0 || end <= start) return { ok: false, error: "model answer had no JSON object" };
     const parsed = JSON.parse(cleaned.slice(start, end + 1)) as Record<string, unknown>;
+    const empty = (what: string) => ({ ok: false as const, error: `model left ${what} empty or malformed` });
 
     // accept only well-formed fields; anything else falls back to template
     const stringOk = (v: unknown, max: number) => typeof v === "string" && v.trim().length > 0 && v.length <= max;
@@ -1610,10 +1628,11 @@ async function aiConcept(idea: string): Promise<Record<string, unknown> | null> 
     if (listOk(parsed.questions, 1, 8)) checked.questions = parsed.questions;
 
     // only trust the model when it produced the essentials
-    if (!("headline" in checked) || !("pitch" in checked) || !("problem" in checked)) return null;
-    return checked;
-  } catch {
-    return null;
+    if (!("headline" in checked) || !("pitch" in checked) || !("problem" in checked)) return empty("the essentials");
+    return { ok: true, data: checked };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "unknown error";
+    return { ok: false, error: /aborted|abort/i.test(msg) ? "model timed out after 20s" : msg.slice(0, 160) };
   } finally {
     clearTimeout(timer);
   }
@@ -1682,16 +1701,22 @@ async function handleBrainstorm(req: Request): Promise<Response> {
 
     // If a real model is wired in (server-side key), let it refine the
     // concept; the template above stays as the fallback for every field.
+    // When the model call fails, the response says WHY (ai_error) so the
+    // page can be honest instead of showing "connected" over a template.
     const ai = await aiConcept(idea);
     let engine: "ai" | "template" = "template";
-    if (ai) {
-      for (const [k, v] of Object.entries(ai)) {
+    let aiError: string | null = null;
+    if (ai.ok) {
+      for (const [k, v] of Object.entries(ai.data)) {
         (concept as Record<string, unknown>)[k] = v;
       }
       engine = "ai";
+    } else {
+      const { token } = aiConfigured();
+      if (token) aiError = ai.error; // only report failures when a key is wired in
     }
 
-    return Response.json({ concept, engine });
+    return Response.json({ concept, engine, ai_error: aiError });
   } catch (err) {
     const message = err instanceof Error ? err.message : "unknown error";
     return Response.json({ error: message }, { status: 500 });
