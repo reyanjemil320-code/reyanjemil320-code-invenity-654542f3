@@ -69,7 +69,7 @@ type FieldErrors = Record<string, string>;
 
 export default function Auth() {
   const navigate = useNavigate();
-  const { user, signIn } = useAuth();
+  const { user, signIn, setMustChangePassword } = useAuth();
   const [tab, setTab] = useState<"signin" | "signup" | "forgot">("signin");
   const [loading, setLoading] = useState(false);
 
@@ -157,13 +157,16 @@ export default function Auth() {
     setErrors({});
     setLoading(true);
     try {
-      const res = await fetchJson<{ token: string; user: AuthUser }>("/api/auth/login", {
+      const res = await fetchJson<{ token: string; user: AuthUser; must_change_password?: boolean }>("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: parsed.data.email, password: parsed.data.password }),
       });
       setToken(res.token);
       signIn(res.user);
+      // Security: the admin signing in with the seeded default password is
+      // blocked by the full-screen gate until the password is replaced.
+      if (res.must_change_password) setMustChangePassword(true);
       toast.success("Welcome back!");
       navigate("/");
     } catch (err) {

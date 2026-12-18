@@ -16,16 +16,14 @@
 //   /api/auth/admin-ban | /api/auth/admin-moderate | /api/auth/admin-extra
 //   /api/auth/spark-list | /api/auth/spark-create | /api/auth/spark-delete
 //   /api/auth/spark-recipients | /api/auth/spark-share
-//   /api/auth/wipe-forensics (temporary diagnostic)
 //
 // The admin controller account is seeded by ensureTables(): a REAL member
-// with email `admin` and the default password `12345678`, holding the admin
-// role. It signs in on the normal sign-in page.
+// with email `admin`, the admin role, and the password from
+// ADMIN_DEFAULT_PASSWORD (env). It signs in on the normal sign-in page.
 // ---------------------------------------------------------------------------
 
-import { randomUUID } from "crypto";
-import { getDb, dbUrlInfo } from "../_lib/db.js";
-import { ensureTables } from "../_lib/tables.js";
+import { getDb } from "../_lib/db.js";
+import { ensureTables, adminDefaultPassword } from "../_lib/tables.js";
 import {
   hashPassword,
   verifyPassword,
@@ -158,15 +156,36 @@ async function handleAuthLogin(req: Request): Promise<Response> {
       args: [row.id],
     });
     const profile = await db.execute({
-      sql: "SELECT display_name FROM profiles WHERE user_id = ? LIMIT 1",
+      sql: "SELECT display_name, username, avatar_url FROM profiles WHERE user_id = ? LIMIT 1",
       args: [row.id],
     });
-    const displayName = (profile.rows[0] as { display_name: string | null } | undefined)?.display_name ?? null;
+    const p = (profile.rows[0] ?? {}) as { display_name: string | null; username: string | null; avatar_url: string | null };
+    const displayName = p.display_name ?? null;
 
     const { token } = await createSession(db, row.id);
+    const isAdmin = roles.rows.length > 0;
+    // The admin is told (and the UI enforces) a password change while the
+    // seeded default is still active. Regular members set their own password
+    // at signup, so the flag is admin-only.
+    let mustChangePassword = false;
+    if (isAdmin) {
+      try {
+        mustChangePassword = verifyPassword(adminDefaultPassword(), row.password_hash);
+      } catch {
+        mustChangePassword = false;
+      }
+    }
     return Response.json({
       token,
-      user: { id: row.id, email: row.email, displayName, isAdmin: roles.rows.length > 0 },
+      must_change_password: mustChangePassword,
+      user: {
+        id: row.id,
+        email: row.email,
+        displayName,
+        username: p.username ?? null,
+        avatar_url: p.avatar_url ?? null,
+        isAdmin,
+      },
     });
   } catch (err) {
     const message = err instanceof Error ? err.message : "unknown error";
@@ -195,7 +214,34 @@ async function handleAuthMe(req: Request): Promise<Response> {
     await ensureTables(db);
     const user = await getSessionUser(db, req);
     if (!user) return Response.json({ error: "Not signed in" }, { status: 401 });
-    return Response.json({ user });
+    // hydrate the profile photo + handle so the avatar shows everywhere
+    let username: string | null = null;
+    let avatar_url: string | null = null;
+    try {
+      const prof = await db.execute({
+        sql: "SELECT username, avatar_url FROM profiles WHERE user_id = ? LIMIT 1",
+        args: [user.id],
+      });
+      const p = (prof.rows[0] ?? {}) as { username: string | null; avatar_url: string | null };
+      username = p.username ?? null;
+      avatar_url = p.avatar_url ?? null;
+    } catch {
+      /* avatar stays empty */
+    }
+    let mustChangePassword = false;
+    if (user.isAdmin) {
+      try {
+        const pw = await db.execute({
+          sql: "SELECT password_hash FROM users WHERE id = ? LIMIT 1",
+          args: [user.id],
+        });
+        const pwRow = pw.rows[0] as { password_hash: string } | undefined;
+        if (pwRow) mustChangePassword = verifyPassword(adminDefaultPassword(), pwRow.password_hash);
+      } catch {
+        mustChangePassword = false;
+      }
+    }
+    return Response.json({ user: { ...user, username, avatar_url }, must_change_password: mustChangePassword });
   } catch (err) {
     const message = err instanceof Error ? err.message : "unknown error";
     return Response.json({ error: message }, { status: 500 });
@@ -305,6 +351,24 @@ async function handleLikesToggle(req: Request): Promise<Response> {
         sql: `INSERT INTO ${likeTable} (user_id, ${likeColumn}) VALUES (?, ?)`,
         args: [user.id, postId],
       });
+      // tell the author their post got love (best-effort, never self)
+      const authorRes = await db.execute({
+        sql: kind === "spark"
+          ? "SELECT user_id FROM spark_posts WHERE id = ? LIMIT 1"
+          : "SELECT user_id FROM network_posts WHERE id = ? LIMIT 1",
+        args: [postId],
+      });
+      const authorId = authorRes.rows[0] ? String((authorRes.rows[0] as { user_id: string }).user_id) : null;
+      if (authorId && authorId !== user.id) {
+        try {
+          await db.execute({
+            sql: "INSERT INTO notifications (user_id, actor_id, type, ref_id) VALUES (?, ?, ?, ?)",
+            args: [authorId, user.id, kind === "spark" ? "spark_like" : "post_like", postId],
+          });
+        } catch {
+          /* best-effort */
+        }
+      }
     }
 
     const count = await db.execute({
@@ -423,6 +487,16 @@ async function handleFollowToggle(req: Request): Promise<Response> {
         sql: "INSERT INTO follows (follower_id, following_id) VALUES (?, ?)",
         args: [user.id, targetId],
       });
+      // the follow IS the inbox handshake: the new connection sees the
+      // notification and both members find each other in their inbox now
+      try {
+        await db.execute({
+          sql: "INSERT INTO notifications (user_id, actor_id, type, ref_id) VALUES (?, ?, 'follow', ?)",
+          args: [targetId, user.id, user.id],
+        });
+      } catch {
+        /* best-effort */
+      }
     }
 
     const count = await db.execute({
@@ -905,9 +979,6 @@ async function handleSparkDelete(req: Request): Promise<Response> {
   }
 }
 
-/* ------------------------- wipe forensics (diagnostic) -------------------- */
-/* Temporary diagnostic: reveals where the database actually lives and
-   whether bootstrap marks survive deployments. */
 /* -------- Spark send: recipients = followed members you chat with -------- */
 /* The send-to sheet on the Spark reel. The only people a spark can be sent
  * to are members the viewer already follows AND already shares a chat thread
@@ -1044,35 +1115,6 @@ async function handleSparkShare(req: Request): Promise<Response> {
   }
 }
 
-async function handleWipeForensics(): Promise<Response> {
-  try {
-    const db = getDb();
-    await ensureTables(db);
-    const info = dbUrlInfo();
-    const [marksRes, profilesRes, inventionsRes, latestRes] = await Promise.all([
-      db.execute("SELECT COUNT(*) AS c FROM deploy_marks"),
-      db.execute("SELECT COUNT(*) AS c FROM profiles"),
-      db.execute("SELECT COUNT(*) AS c FROM inventions"),
-      db.execute("SELECT id, note, created_at FROM deploy_marks ORDER BY created_at DESC LIMIT 12"),
-    ]);
-    const count = (r: { rows: unknown[] }): number => Number((r.rows[0] as { c: number | string } | undefined)?.c ?? 0);
-    const marks = latestRes.rows.map((r) => {
-      const row = r as Record<string, unknown>;
-      return { id: String(row.id ?? "").slice(0, 8), note: String(row.note ?? ""), created_at: String(row.created_at ?? "") };
-    });
-    return Response.json({
-      db: info,
-      deploy_marks_total: count(marksRes),
-      profiles: count(profilesRes),
-      inventions: count(inventionsRes),
-      latest_marks: marks,
-    });
-  } catch (err) {
-    const message = err instanceof Error ? err.message : "unknown error";
-    return Response.json({ error: message }, { status: 500 });
-  }
-}
-
 /* -------------------------------- routing -------------------------------- */
 
 const routes: Record<string, (req: Request) => Promise<Response>> = {
@@ -1094,7 +1136,6 @@ const routes: Record<string, (req: Request) => Promise<Response>> = {
   "spark-delete": handleSparkDelete,
   "spark-recipients": handleSparkRecipients,
   "spark-share": handleSparkShare,
-  "wipe-forensics": handleWipeForensics,
 };
 
 async function handler(req: Request): Promise<Response> {
@@ -1103,11 +1144,8 @@ async function handler(req: Request): Promise<Response> {
     const path = pathname.replace(/^\/api\/auth\/?/, "").replace(/\/+$/, "");
     const route = routes[path];
     if (route) return await route(req);
-    const available = Object.keys(routes).map((k) => `/api/auth/${k}`).join(", ");
-    return Response.json(
-      { error: `Unknown endpoint: /api/auth/${path}. Available: ${available}` },
-      { status: 404 }
-    );
+    // No endpoint enumeration: unknown paths get a plain 404 with no route list
+    return Response.json({ error: "Not found" }, { status: 404 });
   } catch (err) {
     const message = err instanceof Error ? err.message : "unknown error";
     return Response.json({ error: message }, { status: 500 });
