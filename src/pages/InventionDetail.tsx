@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useParams, useNavigate } from "react-router-dom";
 import {
-  ArrowLeft, BadgeCheck, Hourglass, Lightbulb, Lock, MapPin, MessageSquare,
+  ArrowLeft, BadgeCheck, Brain, Hourglass, Lightbulb, Lock, MapPin, MessageSquare,
   Play, Eye, ShieldQuestion, Trash2,
 } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
@@ -194,6 +194,11 @@ export default function InventionDetail() {
                   <span className="inline-flex items-center gap-1 text-sm text-muted-foreground">
                     <Eye className="h-4 w-4" /> {invention.views} views
                   </span>
+                  {invention.ai_brainstormed && (
+                    <Badge variant="outline" className="border-accent/50 bg-accent/10 text-accent">
+                      <Brain className="mr-1 h-3 w-3" /> AI brainstormed
+                    </Badge>
+                  )}
                 </div>
                 <h1 className="gradient-text text-4xl font-bold leading-tight md:text-6xl">{invention.title}</h1>
                 <p className="mt-5 max-w-2xl text-lg leading-relaxed text-muted-foreground">{invention.description}</p>
