@@ -20,11 +20,15 @@ let ensured: Promise<void> | null = null;
 const SCHEMA_VERSION = "2026-12-17.1";
 
 // The admin controller account. It is a REAL users row (email `admin`)
-// with the admin role, seeded with the default password "12345678".
-// The admin signs in on the normal sign-in page with email `admin` and
-// can change the password from the admin dashboard.
+// with the admin role. The seed password comes from the ADMIN_DEFAULT_PASSWORD
+// env var when set (recommended: a strong value in the Vercel env). The
+// built-in fallback exists only for first bootstrap; the API flags the
+// account `must_change_password` until the admin replaces it, and the UI
+// blocks sign-in use until they do.
 const ADMIN_EMAIL = "admin";
-const ADMIN_DEFAULT_PASSWORD = "12345678";
+export function adminDefaultPassword(): string {
+  return process.env.ADMIN_DEFAULT_PASSWORD || "12345678";
+}
 
 async function run(db: Client): Promise<void> {
   // FAST PATH — one round-trip when this deployment already bootstrapped
@@ -405,7 +409,7 @@ async function run(db: Client): Promise<void> {
   if (existingAdmin.rows.length === 0) {
     const inserted = await db.execute({
       sql: "INSERT INTO users (email, password_hash, email_verified) VALUES (?, ?, 1) RETURNING id",
-      args: [ADMIN_EMAIL, hashPassword(ADMIN_DEFAULT_PASSWORD)],
+      args: [ADMIN_EMAIL, hashPassword(adminDefaultPassword())],
     });
     const adminId = String((inserted.rows[0] as { id: string }).id);
     await db.execute({

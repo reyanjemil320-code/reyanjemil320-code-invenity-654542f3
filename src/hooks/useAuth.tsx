@@ -6,6 +6,8 @@ interface AuthContextValue {
   session: AuthUser | null; // kept for page compatibility: truthy when signed in
   loading: boolean;
   isAdmin: boolean;
+  mustChangePassword: boolean;
+  setMustChangePassword: (v: boolean) => void;
   signIn: (user: AuthUser) => void;
   signOut: () => Promise<void>;
 }
@@ -16,6 +18,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [loading, setLoading] = useState(true);
   const [isAdmin, setIsAdmin] = useState(false);
+  // Security gate: the admin is blocked from using the app until the seeded
+  // default password has been replaced (backend sets must_change_password).
+  const [mustChangePassword, setMustChangePassword] = useState(false);
 
   useEffect(() => {
     const token = getToken();
@@ -23,10 +28,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setLoading(false);
       return;
     }
-    fetchAuth<{ user: AuthUser }>("/api/auth/me")
+    fetchAuth<{ user: AuthUser; must_change_password?: boolean }>("/api/auth/me")
       .then((res) => {
         setUser(res.user);
         setIsAdmin(!!res.user.isAdmin);
+        setMustChangePassword(!!res.must_change_password);
         setLoading(false);
       })
       .catch(() => {
@@ -67,7 +73,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, session: user, loading, isAdmin, signIn, signOut }}>
+    <AuthContext.Provider
+      value={{ user, session: user, loading, isAdmin, mustChangePassword, setMustChangePassword, signIn, signOut }}
+    >
       {children}
     </AuthContext.Provider>
   );
