@@ -36,15 +36,17 @@ export default function Ballpit({
       });
 
       const mouse = { x: -9999, y: -9999 };
+      const onMove = (e: PointerEvent) => {
+        mouse.x = e.clientX;
+        mouse.y = e.clientY;
+      };
       if (followCursor) {
-        window.addEventListener("pointermove", (e) => {
-          mouse.x = e.clientX;
-          mouse.y = e.clientY;
-        });
+        window.addEventListener("pointermove", onMove, { passive: true });
       }
 
-      return (ctx) => {
-        ctx.clearRect(0, 0, w, h);
+      return {
+        draw: (ctx) => {
+          ctx.clearRect(0, 0, w, h);
         for (let i = 0; i < balls.length; i++) {
           const b = balls[i];
           b.vy += gravity * 60 * 0.016;
@@ -99,6 +101,10 @@ export default function Ballpit({
           ctx.fill();
         }
         ctx.globalCompositeOperation = "source-over";
+        },
+        cleanup: () => {
+          window.removeEventListener("pointermove", onMove);
+        },
       };
     },
     [count, gravity, friction, wallBounce, followCursor, colors.join()],

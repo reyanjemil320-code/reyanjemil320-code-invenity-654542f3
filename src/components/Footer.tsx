@@ -35,14 +35,23 @@ export function Footer() {
             <h4 className="mb-3 text-sm font-semibold uppercase tracking-wider">Connect</h4>
             <div className="flex gap-3">
               {[
-                { icon: Twitter, label: "Twitter" },
-                { icon: Github, label: "GitHub" },
-                { icon: Mail, label: "Email" },
-              ].map(({ icon: Icon, label }) => (
+                // Live destinations — swap the Twitter handle / mailbox for the final
+                // ones once those accounts are provisioned (single source of truth).
+                { icon: Twitter, label: "Twitter", href: "https://x.com/invenity" },
+                {
+                  icon: Github,
+                  label: "GitHub",
+                  href: "https://github.com/reyanjemil320-code/reyanjemil320-code-invenity-654542f3",
+                },
+                { icon: Mail, label: "Email", href: "mailto:hello@invenity.com" },
+              ].map(({ icon: Icon, label, href }) => (
                 <a
                   key={label}
-                  href="#"
+                  href={href}
                   aria-label={label}
+                  {...(href.startsWith("http")
+                    ? { target: "_blank", rel: "noopener noreferrer" }
+                    : {})}
                   className="rounded-full border border-border/60 p-2.5 text-muted-foreground transition-smooth hover:border-accent/60 hover:text-accent hover:glow-gold"
                 >
                   <Icon className="h-4 w-4" />

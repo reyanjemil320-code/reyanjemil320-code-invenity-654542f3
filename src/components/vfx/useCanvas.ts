@@ -2,6 +2,10 @@ import { useEffect, useRef } from "react";
 
 export type DrawFn = (ctx: CanvasRenderingContext2D, t: number, w: number, h: number) => void;
 
+/** Setup may return just a DrawFn, or a DrawFn plus a cleanup that runs before
+ * re-setup (resize) and on unmount — use it to detach window listeners etc. */
+export type SetupResult = DrawFn | { draw: DrawFn; cleanup?: () => void };
+
 /**
  * Shared canvas boilerplate: DPR-aware sizing, RAF loop, resize observer,
  * automatic pause when the tab is hidden AND when the canvas scrolls out
@@ -10,7 +14,7 @@ export type DrawFn = (ctx: CanvasRenderingContext2D, t: number, w: number, h: nu
  * on everywhere per site owner - no reduced-motion freeze.
  */
 export function useCanvas(
-  setup: (w: number, h: number) => DrawFn,
+  setup: (w: number, h: number) => SetupResult,
   deps: unknown[] = [],
   pixelRatio = 1,
 ) {
@@ -25,6 +29,7 @@ export function useCanvas(
     const dpr = Math.min(window.devicePixelRatio || 1, pixelRatio || 1);
 
     let draw: DrawFn | null = null;
+    let cleanup: (() => void) | null = null;
     let w = 0;
     let h = 0;
 
@@ -37,7 +42,18 @@ export function useCanvas(
       canvas.style.width = `${w}px`;
       canvas.style.height = `${h}px`;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      draw = setup(w, h);
+      // tear down the previous setup first so re-init never accumulates listeners
+      if (cleanup) {
+        cleanup();
+        cleanup = null;
+      }
+      const result = setup(w, h);
+      if (typeof result === "function") {
+        draw = result;
+      } else {
+        draw = result.draw;
+        cleanup = result.cleanup ?? null;
+      }
     };
 
     resize();
@@ -66,6 +82,7 @@ export function useCanvas(
       cancelAnimationFrame(raf);
       ro.disconnect();
       io.disconnect();
+      if (cleanup) cleanup();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, deps);
