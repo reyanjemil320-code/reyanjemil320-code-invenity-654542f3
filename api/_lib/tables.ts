@@ -17,7 +17,7 @@ let ensured: Promise<void> | null = null;
 
 // Bump when the DDL inside run() changes — that is what triggers the
 // migrations to run again on the next cold start.
-const SCHEMA_VERSION = "2026-12-16.1";
+const SCHEMA_VERSION = "2026-12-17.1";
 
 // The admin controller account. It is a REAL users row (email `admin`)
 // with the admin role, seeded with the default password "12345678".
@@ -312,9 +312,50 @@ async function run(db: Client): Promise<void> {
     )
   `);
 
-  // Chunked device uploads: big clips (up to 60MB) travel in ~2.4MB base64
+  // Notifications: follows, inbox messages, likes and views — one row per
+  // event, read flag for the bell badge. Actor = who caused the event.
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS notifications (
+      id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
+      user_id TEXT NOT NULL,
+      actor_id TEXT NOT NULL,
+      type TEXT NOT NULL,
+      ref_id TEXT,
+      body TEXT,
+      read INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    )
+  `);
+  try {
+    await db.execute("CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications (user_id, created_at)");
+  } catch {
+    /* index already exists */
+  }
+
+  // Direct-message threads between any two members (no invention attached).
+  // Created the moment someone follows you — followers land in your inbox
+  // automatically; if you follow back you land in theirs. Pair ids are kept
+  // sorted so the same two people always share one thread.
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS dm_threads (
+      id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
+      user_a_id TEXT NOT NULL,
+      user_b_id TEXT NOT NULL,
+      last_message_at TEXT,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+      UNIQUE(user_a_id, user_b_id)
+    )
+  `);
+  try {
+    await db.execute("CREATE INDEX IF NOT EXISTS idx_dm_threads_a ON dm_threads (user_a_id, last_message_at)");
+  } catch {
+    /* index already exists */
+  }
+
+  // Chunked device uploads: big clips (up to 200MB; feed posts cap at 100MB)
+  // travel in ~2.4MB base64
   // pieces, are assembled in Turso, and are served back with Range support
-  // from GET /api/media/:id. Created HERE so every deployment converges on
+  // from GET /api/media/:id (Range requests). Created HERE so every deployment converges on
   // the same schema — without these tables every media-begin call dies with
   // "no such table: media_objects".
   await db.execute(`

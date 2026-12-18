@@ -1,28 +1,32 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { Heart, Play, ArrowUpRight, Volume2, VolumeX } from "lucide-react";
-import { fetchInventions, fetchVotesTally, type Invention } from "@/lib/api";
+import { Heart, Play, ArrowUpRight, Volume2, VolumeX, Film } from "lucide-react";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import {
+  fetchNetworkPosts, fetchSparkPosts, fetchLikesSummary,
+} from "@/lib/api";
 
 /**
- * MOST LOVED FROM THE NETWORK - the TikTok-style video rail.
- * The three most-loved posts (arena wins + views) play vertically,
- * muted and looping, the moment they scroll into view and pause the
- * moment they leave - the autoplay language of the reference, without
- * the battery drain (max three videos, metadata preload, zero loops
- * while off-screen).
- *
- * The navigation chain the owner asked for: tapping a video opens the
- * video page (/inventions/:id) where the creator's account rides on top;
- * the creator chip on the card drops you into The Network feed where
- * their account and the post both live.
+ * MOST LOVED FROM THE NETWORK - the vertical media rail.
+ * Exactly what the owner asked for: ONE spark and TWO feed posts — the
+ * most-loved of each (likes decide). Videos autoplay muted while on
+ * screen and pause the moment they leave (max three clips, metadata
+ * preload, zero loops off-screen). Photos tap open bigger via the network.
  */
 
 interface TrendCard {
-  item: Invention;
+  kind: "spark" | "feed";
+  id: string;
+  media: string;
+  isVideo: boolean;
+  title: string;
+  subtitle: string;
+  authorId: string;
+  author: { name: string; avatar: string | null };
   score: number;
 }
 
-function TrendVideo({ item, score, index }: { item: Invention; score: number; index: number }) {
+function TrendCardView({ card }: { card: TrendCard }) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const [muted, setMuted] = useState(true);
@@ -51,20 +55,16 @@ function TrendVideo({ item, score, index }: { item: Invention; score: number; in
     };
   }, []);
 
-  const author = item.author?.display_name || item.author?.username || "Inventor";
+  const to = card.kind === "spark" ? "/network/spark" : "/network/feed";
 
   return (
-    <div
-      ref={wrapRef}
-      className="w-[248px] shrink-0 snap-center sm:w-[272px]"
-    >
+    <div ref={wrapRef} className="w-[248px] shrink-0 snap-center sm:w-[272px]">
       <div className="group relative aspect-[9/16] overflow-hidden rounded-3xl border border-border/60 bg-card elegant-shadow transition-smooth hover:border-accent/50 hover:glow-gold">
-        {/* TikTok-style vertical video */}
-        {item.video_url ? (
+        {/* TikTok-style vertical media — video plays, photos hold the frame */}
+        {card.isVideo ? (
           <video
             ref={videoRef}
-            src={item.video_url}
-            poster={item.cover_image_url ?? undefined}
+            src={card.media}
             muted={muted}
             loop
             playsInline
@@ -73,17 +73,21 @@ function TrendVideo({ item, score, index }: { item: Invention; score: number; in
           />
         ) : (
           <img
-            src={item.cover_image_url ?? ""}
-            alt={item.title}
+            src={card.media}
+            alt={card.title}
             className="absolute inset-0 h-full w-full object-cover"
+            loading="lazy"
           />
         )}
 
         {/* legibility gradient */}
         <div className="pointer-events-none absolute inset-x-0 bottom-0 h-2/5 bg-gradient-to-t from-[hsl(228_44%_3%/0.92)] via-[hsl(228_44%_3%/0.45)] to-transparent" />
 
-        {/* muted badge + sound flip */}
-        {item.video_url && (
+        {/* kind badge + sound flip */}
+        <span className="gold-text absolute left-3 top-3 z-10 rounded-full border border-accent/40 bg-black/55 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider backdrop-blur-md">
+          {card.kind === "spark" ? "Spark" : "Feed"}
+        </span>
+        {card.isVideo && (
           <button
             type="button"
             aria-label={muted ? "Unmute video" : "Mute video"}
@@ -99,42 +103,50 @@ function TrendVideo({ item, score, index }: { item: Invention; score: number; in
           </button>
         )}
 
-        {/* whole-card tap = the video page (creator account + video live there) */}
+        {/* whole-card tap = the network space where this lives */}
         <Link
-          to={`/inventions/${item.id}`}
-          data-cursor="Watch the invention"
+          to={to}
+          data-cursor={card.kind === "spark" ? "Watch the sparks" : "See the feed"}
           className="absolute inset-0 z-[5]"
-          aria-label={`${item.title} - open video page`}
+          aria-label={`${card.title} - open ${card.kind}`}
         />
 
         {/* TikTok overlay stack */}
         <div className="pointer-events-none absolute inset-x-0 bottom-0 z-[6] flex flex-col gap-2.5 p-4">
           <div>
-            <h3 className="line-clamp-2 text-sm font-bold leading-snug text-white drop-shadow">{item.title}</h3>
-            <p className="mt-0.5 line-clamp-1 text-[11px] text-white/70">{item.category}</p>
+            <h3 className="line-clamp-2 text-sm font-bold leading-snug text-white drop-shadow">{card.title}</h3>
+            <p className="mt-0.5 line-clamp-1 text-[11px] text-white/70">{card.subtitle}</p>
           </div>
           <div className="pointer-events-auto flex items-center gap-2">
-            {/* creator chip -> The Network, where the account lives */}
+            {/* creator chip -> their account */}
             <Link
-              to="/network"
-              data-cursor={`Meet ${author}`}
+              to={`/inventor/${card.authorId}`}
+              data-cursor={`Meet ${card.author.name}`}
               className="inline-flex max-w-[190px] items-center gap-1.5 rounded-full border border-white/20 bg-black/45 py-1 pl-1 pr-2.5 text-[11px] font-semibold text-white backdrop-blur-md transition-smooth hover:border-accent/70 hover:text-accent"
             >
-              <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-gradient-gold text-[10px] font-extrabold text-[hsl(228_60%_6%)]">
-                {author.charAt(0).toUpperCase()}
-              </span>
-              <span className="truncate">@{author}</span>
+              <Avatar className="h-6 w-6 shrink-0">
+                {card.author.avatar && <AvatarImage src={card.author.avatar} alt={card.author.name} />}
+                <AvatarFallback className="bg-gradient-gold text-[10px] font-extrabold text-[hsl(228_60%_6%)]">
+                  {card.author.name.charAt(0).toUpperCase()}
+                </AvatarFallback>
+              </Avatar>
+              <span className="truncate">@{card.author.name}</span>
             </Link>
             <span className="inline-flex items-center gap-1 rounded-full border border-white/20 bg-black/45 px-2 py-1 text-[11px] font-semibold text-white backdrop-blur-md">
-              <Heart className="h-3 w-3 text-accent" /> {score}
+              <Heart className="h-3 w-3 text-accent" /> {card.score}
             </span>
           </div>
         </div>
 
         {/* play glyph until the video actually starts */}
-        {item.video_url && (
-          <div className="pointer-events-none absolute left-3 top-3 z-[6] inline-flex h-9 w-9 items-center justify-center rounded-full border border-accent/50 bg-black/45 text-accent backdrop-blur-md">
+        {card.isVideo && (
+          <div className="pointer-events-none absolute left-3 top-12 z-[6] inline-flex h-9 w-9 items-center justify-center rounded-full border border-accent/50 bg-black/45 text-accent backdrop-blur-md">
             <Play className="h-4 w-4 fill-current" />
+          </div>
+        )}
+        {!card.isVideo && (
+          <div className="pointer-events-none absolute left-3 top-12 z-[6] inline-flex h-9 w-9 items-center justify-center rounded-full border border-accent/50 bg-black/45 text-accent backdrop-blur-md">
+            <Film className="h-4 w-4" />
           </div>
         )}
       </div>
@@ -143,35 +155,95 @@ function TrendVideo({ item, score, index }: { item: Invention; score: number; in
 }
 
 export default function TrendingNow() {
-  const [inventions, setInventions] = useState<Invention[]>([]);
-  const [tally, setTally] = useState<Record<string, number>>({});
+  const [cards, setCards] = useState<TrendCard[]>([]);
   const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
     let alive = true;
-    Promise.all([fetchInventions({ sort: "views", limit: 40 }), fetchVotesTally()])
-      .then(([items, votes]) => {
-        if (!alive) return;
-        setInventions(items);
-        setTally(votes);
-      })
-      .catch(() => {})
-      .finally(() => alive && setLoaded(true));
+    (async () => {
+      try {
+        // both sources of the network, then one likes call over everything
+        const [sparks, posts] = await Promise.all([
+          fetchSparkPosts().catch(() => []),
+          fetchNetworkPosts({ limit: 60 }).catch(() => []),
+        ]);
+        const ids = [
+          ...sparks.map((s) => s.id),
+          ...posts.map((p) => p.id),
+        ];
+        const authors = [
+          ...new Set([...sparks.map((s) => s.user_id), ...posts.map((p) => p.user_id)]),
+        ];
+        let likes: Record<string, number> = {};
+        try {
+          likes = (await fetchLikesSummary(ids, authors)).likes;
+        } catch {
+          /* score falls back to 0 */
+        }
+
+        const scoreOf = (id: string) => likes[id] ?? 0;
+        const topSparks = sparks
+          .filter((s) => s.video_url)
+          .sort((a, b) => scoreOf(b.id) - scoreOf(a.id))
+          .slice(0, 1)
+          .map<TrendCard>((s) => ({
+            kind: "spark",
+            id: s.id,
+            media: s.video_url,
+            isVideo: !s.video_url.startsWith("data:image/") && !/\.(jpe?g|png|gif|webp|avif)(\?|#|$)/i.test(s.video_url),
+            title: s.title || "A spark from the arena",
+            subtitle: s.caption ?? "Spark Arena",
+            authorId: s.user_id,
+            author: { name: s.author.display_name || s.author.username || "Inventor", avatar: s.author.avatar_url ?? null },
+            score: scoreOf(s.id),
+          }));
+        const topFeed = posts
+          .filter((p) => p.image_url || p.video_url)
+          .sort((a, b) => scoreOf(b.id) - scoreOf(a.id))
+          .slice(0, 2)
+          .map<TrendCard>((p) => ({
+            kind: "feed",
+            id: p.id,
+            media: p.video_url ?? p.image_url!,
+            isVideo: !!p.video_url,
+            title: (p.body || "A network post").slice(0, 90),
+            subtitle: p.author.display_name || p.author.username || "The Network",
+            authorId: p.user_id,
+            author: { name: p.author.display_name || p.author.username || "Inventor", avatar: p.author.avatar_url ?? null },
+            score: scoreOf(p.id),
+          }));
+
+        // the promised mix: one spark + two feed (fill from the other side when one is empty)
+        let mix: TrendCard[] = [...topSparks, ...topFeed];
+        if (topSparks.length === 0 && topFeed.length < 3) {
+          const moreFeed = posts
+            .filter((p) => (p.image_url || p.video_url) && !mix.some((c) => c.id === p.id))
+            .sort((a, b) => scoreOf(b.id) - scoreOf(a.id))
+            .slice(0, 3 - topFeed.length)
+            .map<TrendCard>((p) => ({
+              kind: "feed",
+              id: p.id,
+              media: p.video_url ?? p.image_url!,
+              isVideo: !!p.video_url,
+              title: (p.body || "A network post").slice(0, 90),
+              subtitle: p.author.display_name || p.author.username || "The Network",
+              authorId: p.user_id,
+              author: { name: p.author.display_name || p.author.username || "Inventor", avatar: p.author.avatar_url ?? null },
+              score: scoreOf(p.id),
+            }));
+          mix = [...mix, ...moreFeed];
+        }
+        if (alive) setCards(mix);
+      } catch {
+        /* the rail stays warm */
+      } finally {
+        if (alive) setLoaded(true);
+      }
+    })();
     return () => {
       alive = false;
     };
   }, []);
-
-  const cards = useMemo<TrendCard[]>(() => {
-    const withMedia = inventions.filter((i) => i.video_url || i.cover_image_url);
-    const scored = withMedia
-      .map((item) => ({ item, score: (tally[item.id] ?? 0) * 10 + Math.round((item.views ?? 0) / 25) }))
-      .sort((a, b) => b.score - a.score);
-    const vids = scored.filter((c) => c.item.video_url).slice(0, 3);
-    if (vids.length >= 3) return vids;
-    const rest = scored.filter((c) => !vids.includes(c)).slice(0, 3 - vids.length);
-    return [...vids, ...rest];
-  }, [inventions, tally]);
 
   return (
     <section className="relative overflow-hidden py-12 md:py-16" aria-label="Most loved from the network">
@@ -187,8 +259,8 @@ export default function TrendingNow() {
           className="mb-8 flex flex-col items-start justify-between gap-5 md:flex-row md:items-center"
         >
           <p className="max-w-xl text-lg text-muted-foreground">
-            The three sparks the community can&rsquo;t stop watching. Tap a video for the full invention
-            and its maker, or step into The Network to meet them.
+            One spark and two feed posts the community can&rsquo;t stop loving. Tap one to step into The
+            Network, or meet its maker on their account.
           </p>
           <Link
             to="/network"
@@ -203,13 +275,13 @@ export default function TrendingNow() {
           <div className="flex h-56 items-center text-muted-foreground">Loading the sparks&hellip;</div>
         ) : cards.length === 0 ? (
           <div className="rounded-3xl border border-border/60 bg-card/60 px-8 py-14 text-center text-muted-foreground elegant-shadow">
-            The rail is warming up &mdash; post the first invention and it lands here.{" "}
-            <Link to="/post" className="gold-text font-semibold">Post an idea</Link>
+            The rail is warming up &mdash; post a spark or a feed post and it lands here. {" "}
+            <Link to="/network" className="gold-text font-semibold">Open The Network</Link>
           </div>
         ) : (
           <div className="-mx-4 flex snap-x snap-mandatory gap-5 overflow-x-auto px-4 pb-4 md:-mx-6 md:px-6 [scrollbar-width:thin]">
-            {cards.map((c, i) => (
-              <TrendVideo key={c.item.id} item={c.item} score={c.score} index={i} />
+            {cards.map((c) => (
+              <TrendCardView key={`${c.kind}-${c.id}`} card={c} />
             ))}
             {/* trailing join card - keeps the rail feeling endless like the feed */}
             <Link
