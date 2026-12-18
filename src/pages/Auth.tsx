@@ -15,7 +15,7 @@ import { Logo } from "@/components/Logo";
 import { Loader2, Mail, ArrowLeft, User as UserIcon, Building2, AlertCircle, Eye, EyeOff } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-const NAME_REGEX = /^[a-zA-Z\u00C0-\u024F][a-zA-Z\u00C0-\u024F\s'\-\.]{0,59}$/;
+const NAME_REGEX = /^[a-zA-Z\u00C0-\u024F][a-zA-Z\u00C0-\u024F\s'\-.]{0,59}$/;
 
 const signUpSchema = z.object({
   email: z.string().trim().email("Please enter a valid email address").max(255),
@@ -212,7 +212,7 @@ export default function Auth() {
           </Alert>
         )}
 
-        <Tabs value={tab === "forgot" ? "signin" : tab} onValueChange={(v) => setTab(v as any)}>
+        <Tabs value={tab === "forgot" ? "signin" : tab} onValueChange={(v) => setTab(v as "signin" | "signup" | "forgot")}>
           <TabsList className="grid w-full grid-cols-2 mb-6">
             <TabsTrigger value="signin">Sign In</TabsTrigger>
             <TabsTrigger value="signup">Sign Up</TabsTrigger>
