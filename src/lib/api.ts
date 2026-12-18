@@ -72,6 +72,8 @@ export interface AuthUser {
   id: string;
   email: string;
   displayName: string | null;
+  username?: string | null;
+  avatar_url?: string | null;
   isAdmin: boolean;
 }
 
@@ -528,11 +530,91 @@ export async function sendSparkToThread(sparkId: string, threadId: string): Prom
   });
 }
 
-/* ---------- Device video uploads (chunked, up to 60MB) ----------
+/* ---------- Notifications (bell): follows, inbox, likes, views ---------- */
+
+export interface NotificationItem {
+  id: string;
+  type: "follow" | "message" | "post_like" | "spark_like" | "view" | "tech_request" | string;
+  ref_id: string | null;
+  body: string | null;
+  read: boolean;
+  created_at: string;
+  actor: { id: string; name: string; username: string | null; avatar: string | null };
+}
+
+export async function fetchNotifications(): Promise<{ items: NotificationItem[]; unread: number }> {
+  return fetchAuth<{ items: NotificationItem[]; unread: number }>("/api/notifications-list", { method: "POST" });
+}
+
+export async function markNotificationsRead(id?: string): Promise<void> {
+  await fetchAuth("/api/notifications-read", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(id ? { id } : {}),
+  });
+}
+
+/* ---------- Friends (your inbox contacts) + direct messages ----------
+ * Someone following you is auto-added to your inbox, and when you follow
+ * back you are added to theirs — friends-list is exactly that graph. */
+
+export interface Friend {
+  id: string;
+  name: string;
+  username: string | null;
+  avatar: string | null;
+  follows_me: boolean;
+  i_follow: boolean;
+}
+
+export async function fetchFriends(): Promise<Friend[]> {
+  const res = await fetchAuth<{ friends: Friend[] }>("/api/friends-list", { method: "POST" });
+  return res.friends ?? [];
+}
+
+export interface DmThread {
+  thread_id: string;
+  other: { id: string; name: string; avatar: string | null };
+}
+
+export async function openDm(userId: string): Promise<DmThread> {
+  return fetchAuth<DmThread>("/api/dms-open", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ user_id: userId }),
+  });
+}
+
+export interface DmMessage {
+  id: string;
+  mine: boolean;
+  body: string;
+  created_at: string;
+}
+
+export async function fetchDmMessages(threadId: string): Promise<DmMessage[]> {
+  const res = await fetchAuth<{ messages: DmMessage[] }>(
+    `/api/dms-messages?thread_id=${encodeURIComponent(threadId)}`,
+    { method: "POST" },
+  );
+  return res.messages ?? [];
+}
+
+export async function sendDmMessage(threadId: string, body: string): Promise<void> {
+  await fetchAuth("/api/dms-send", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ thread_id: threadId, body }),
+  });
+}
+
+/* ---------- Device video uploads (chunked, up to 200MB) ----------
  * The clip is sliced in the browser into ~2.4MB base64 pieces, uploaded to
  * the media endpoints and served back from /api/media/:id with Range
  * support, so a multi-MB clip actually streams instead of choking a single
- * request body. */
+ * request body. Feed/spark posts cap at 100MB, every other upload at 200MB. */
+export const MAX_UPLOAD_BYTES = 200_000_000;
+export const FEED_UPLOAD_BYTES = 100_000_000;
 export interface UploadProgress {
   sent: number;
   total: number;
@@ -541,11 +623,14 @@ export interface UploadProgress {
 export async function uploadMediaChunked(
   file: File,
   onProgress?: (p: UploadProgress) => void,
+  maxBytes: number = MAX_UPLOAD_BYTES,
 ): Promise<string> {
   const isVideo = file.type.startsWith("video/");
   const isImage = file.type.startsWith("image/");
   if (!isVideo && !isImage) throw new Error("Only videos and photos can be uploaded this way");
-  if (file.size > 60_000_000) throw new Error("Clips can be up to 60MB — trim it first");
+  if (file.size > maxBytes) {
+    throw new Error(`Uploads can be up to ${Math.round(maxBytes / 1_000_000)}MB — this file is ${Math.round(file.size / 1_000_000)}MB`);
+  }
   if (file.size < 1) throw new Error("That file is empty");
 
   const CHUNK_BYTES = 2_400_000; // raw bytes per piece
