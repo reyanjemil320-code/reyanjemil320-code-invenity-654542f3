@@ -366,8 +366,18 @@ async function handleInventionsGet(req: Request): Promise<Response> {
     const row = result.rows[0] as Record<string, unknown> | undefined;
     if (!row) return Response.json({ error: "Invention not found" }, { status: 404 });
 
-    // Fire-and-forget view counter (best effort)
+    // Fire-and-forget view counter (best effort) + a "view" notification for
+    // the inventor — views are part of the bell feed now.
     void db.execute({ sql: "UPDATE inventions SET views = views + 1 WHERE id = ?", args: [id] });
+    try {
+      const viewer = await getSessionUser(db, req);
+      const authorId = String(row.user_id);
+      if (viewer && viewer.id !== authorId) {
+        void notify(db, authorId, viewer.id, "view", id, null);
+      }
+    } catch {
+      /* views stay silent when they cannot be attributed */
+    }
 
     const [authorRes, relatedRes] = await Promise.all([
       db.execute({
@@ -1144,6 +1154,8 @@ async function handleTechRequestCreate(req: Request): Promise<Response> {
       args: [inventionId, row.user_id, user.id],
     });
 
+    void notify(db, row.user_id, user.id, "tech_request", inventionId, null);
+
     const thread = await db.execute({
       sql: "SELECT id FROM chat_threads WHERE invention_id = ? AND requester_id = ? LIMIT 1",
       args: [inventionId, user.id],
@@ -1255,6 +1267,270 @@ async function handleTechRequestDecide(req: Request): Promise<Response> {
     });
 
     return Response.json({ ok: true, status: approve ? "approved" : "denied" });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "unknown error";
+    return Response.json({ error: message }, { status: 500 });
+  }
+}
+
+/* ------------------------------ notifications ----------------------------- */
+
+/** Fire-and-forget notification insert — never blocks or fails the caller. */
+async function notify(
+  db: ReturnType<typeof getDb>,
+  userId: string,
+  actorId: string,
+  type: string,
+  refId: string | null,
+  body: string | null,
+): Promise<void> {
+  if (userId === actorId) return; // never notify yourself about your own action
+  try {
+    await db.execute({
+      sql: "INSERT INTO notifications (user_id, actor_id, type, ref_id, body) VALUES (?, ?, ?, ?, ?)",
+      args: [userId, actorId, type, refId, body],
+    });
+  } catch {
+    /* notifications are best-effort */
+  }
+}
+
+async function handleNotificationsList(req: Request): Promise<Response> {
+  try {
+    const db = getDb();
+    await ensureTables(db);
+    const user = await getSessionUser(db, req);
+    if (!user) return Response.json({ error: "Sign in to see notifications" }, { status: 401 });
+
+    const rows = await db.execute({
+      sql: `SELECT n.id, n.type, n.ref_id, n.body, n.read, n.created_at,
+                   n.actor_id, p.display_name AS actor_name, p.username AS actor_username,
+                   p.avatar_url AS actor_avatar
+            FROM notifications n
+            LEFT JOIN profiles p ON p.user_id = n.actor_id
+            WHERE n.user_id = ?
+            ORDER BY n.created_at DESC LIMIT 40`,
+      args: [user.id],
+    });
+    const unread = await db.execute({
+      sql: "SELECT COUNT(*) AS c FROM notifications WHERE user_id = ? AND read = 0",
+      args: [user.id],
+    });
+    const items = rows.rows.map((r) => {
+      const row = r as Record<string, unknown>;
+      return {
+        id: String(row.id),
+        type: String(row.type),
+        ref_id: row.ref_id ? String(row.ref_id) : null,
+        body: row.body ? String(row.body) : null,
+        read: Number(row.read) === 1,
+        created_at: String(row.created_at ?? ""),
+        actor: {
+          id: String(row.actor_id ?? ""),
+          name: row.actor_name ? String(row.actor_name) : row.actor_username ? String(row.actor_username) : "Member",
+          username: row.actor_username ? String(row.actor_username) : null,
+          avatar: row.actor_avatar ? String(row.actor_avatar) : null,
+        },
+      };
+    });
+    return Response.json({
+      items,
+      unread: Number((unread.rows[0] as { c: number }).c),
+    });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "unknown error";
+    return Response.json({ error: message }, { status: 500 });
+  }
+}
+
+async function handleNotificationsRead(req: Request): Promise<Response> {
+  if (req.method !== "POST") return Response.json({ error: "Method not allowed" }, { status: 405 });
+  try {
+    const db = getDb();
+    await ensureTables(db);
+    const user = await getSessionUser(db, req);
+    if (!user) return Response.json({ error: "Sign in first" }, { status: 401 });
+    const body = await req.json().catch(() => null);
+    const id = typeof body?.id === "string" ? body.id : null;
+    if (id) {
+      await db.execute({ sql: "UPDATE notifications SET read = 1 WHERE id = ? AND user_id = ?", args: [id, user.id] });
+    } else {
+      await db.execute({ sql: "UPDATE notifications SET read = 1 WHERE user_id = ?", args: [user.id] });
+    }
+    return Response.json({ ok: true });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "unknown error";
+    return Response.json({ error: message }, { status: 500 });
+  }
+}
+
+/* ------------------- friends + direct messages (inbox) -------------------- */
+
+/** Everyone connected to you: your followers AND who you follow. Someone
+ *  following you lands here automatically — that is the inbox rule. */
+async function handleFriendsList(req: Request): Promise<Response> {
+  try {
+    const db = getDb();
+    await ensureTables(db);
+    const user = await getSessionUser(db, req);
+    if (!user) return Response.json({ error: "Sign in to see your connections" }, { status: 401 });
+
+    const res = await db.execute({
+      sql: `SELECT u.id, p.display_name, p.username, p.avatar_url,
+                   EXISTS(SELECT 1 FROM follows f WHERE f.follower_id = u.id AND f.following_id = ?) AS follows_me,
+                   EXISTS(SELECT 1 FROM follows f WHERE f.follower_id = ? AND f.following_id = u.id) AS i_follow
+            FROM follows f2
+            JOIN users u ON (u.id = f2.follower_id AND f2.following_id = ?) OR (u.id = f2.following_id AND f2.follower_id = ?)
+            LEFT JOIN profiles p ON p.user_id = u.id
+            GROUP BY u.id
+            ORDER BY MAX(f2.rowid) DESC
+            LIMIT 200`,
+      args: [user.id, user.id, user.id, user.id],
+    });
+    const friends = res.rows.map((r) => {
+      const row = r as Record<string, unknown>;
+      return {
+        id: String(row.id),
+        name: row.display_name ? String(row.display_name) : row.username ? String(row.username) : "Member",
+        username: row.username ? String(row.username) : null,
+        avatar: row.avatar_url ? String(row.avatar_url) : null,
+        follows_me: Number(row.follows_me) === 1,
+        i_follow: Number(row.i_follow) === 1,
+      };
+    });
+    return Response.json({ friends });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "unknown error";
+    return Response.json({ error: message }, { status: 500 });
+  }
+}
+
+/** Find-or-create the direct thread with another member. */
+async function handleDmsOpen(req: Request): Promise<Response> {
+  if (req.method !== "POST") return Response.json({ error: "Method not allowed" }, { status: 405 });
+  try {
+    const db = getDb();
+    await ensureTables(db);
+    const user = await getSessionUser(db, req);
+    if (!user) return Response.json({ error: "Sign in to open a chat" }, { status: 401 });
+    const body = await req.json().catch(() => null);
+    const otherId = typeof body?.user_id === "string" ? body.user_id : "";
+    if (!otherId) return Response.json({ error: "Missing user id" }, { status: 400 });
+    if (otherId === user.id) return Response.json({ error: "You cannot message yourself" }, { status: 400 });
+
+    const exists = await db.execute({ sql: "SELECT id FROM users WHERE id = ? LIMIT 1", args: [otherId] });
+    if (exists.rows.length === 0) return Response.json({ error: "Member not found" }, { status: 404 });
+
+    const [a, b] = [user.id, otherId].sort();
+    await db.execute({
+      sql: `INSERT INTO dm_threads (user_a_id, user_b_id) VALUES (?, ?)
+            ON CONFLICT(user_a_id, user_b_id) DO NOTHING`,
+      args: [a, b],
+    });
+    const found = await db.execute({
+      sql: "SELECT id FROM dm_threads WHERE user_a_id = ? AND user_b_id = ? LIMIT 1",
+      args: [a, b],
+    });
+    const threadId = String((found.rows[0] as { id: string }).id);
+    const prof = await db.execute({
+      sql: "SELECT display_name, username, avatar_url FROM profiles WHERE user_id = ? LIMIT 1",
+      args: [otherId],
+    });
+    const p = (prof.rows[0] ?? {}) as Record<string, unknown>;
+    return Response.json({
+      thread_id: threadId,
+      other: {
+        id: otherId,
+        name: p.display_name ? String(p.display_name) : p.username ? String(p.username) : "Member",
+        avatar: p.avatar_url ? String(p.avatar_url) : null,
+      },
+    });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "unknown error";
+    return Response.json({ error: message }, { status: 500 });
+  }
+}
+
+/** Messages of one direct thread — participants only. */
+async function handleDmsMessages(req: Request): Promise<Response> {
+  try {
+    const db = getDb();
+    await ensureTables(db);
+    const user = await getSessionUser(db, req);
+    if (!user) return Response.json({ error: "Sign in first" }, { status: 401 });
+    const url = new URL(req.url);
+    const threadId = url.searchParams.get("thread_id");
+    if (!threadId) return Response.json({ error: "Missing thread id" }, { status: 400 });
+
+    const found = await db.execute({
+      sql: "SELECT user_a_id, user_b_id FROM dm_threads WHERE id = ? LIMIT 1",
+      args: [threadId],
+    });
+    const thread = found.rows[0] as { user_a_id: string; user_b_id: string } | undefined;
+    if (!thread) return Response.json({ error: "Conversation not found" }, { status: 404 });
+    if (thread.user_a_id !== user.id && thread.user_b_id !== user.id) {
+      return Response.json({ error: "This conversation is private" }, { status: 403 });
+    }
+
+    const res = await db.execute({
+      sql: "SELECT id, sender_id, body, created_at FROM chat_messages WHERE thread_id = ? ORDER BY created_at ASC LIMIT 500",
+      args: [threadId],
+    });
+    const messages = res.rows.map((r) => {
+      const row = r as Record<string, unknown>;
+      return {
+        id: String(row.id),
+        mine: String(row.sender_id) === user.id,
+        body: String(row.body ?? ""),
+        created_at: String(row.created_at ?? ""),
+      };
+    });
+    return Response.json({ messages });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "unknown error";
+    return Response.json({ error: message }, { status: 500 });
+  }
+}
+
+/** Send a direct message inside a dm thread (also used by share-to-member). */
+async function handleDmsSend(req: Request): Promise<Response> {
+  if (req.method !== "POST") return Response.json({ error: "Method not allowed" }, { status: 405 });
+  try {
+    const db = getDb();
+    await ensureTables(db);
+    const user = await getSessionUser(db, req);
+    if (!user) return Response.json({ error: "Sign in to send messages" }, { status: 401 });
+    const body = await req.json().catch(() => null);
+    const threadId = typeof body?.thread_id === "string" ? body.thread_id : "";
+    const text = typeof body?.body === "string" ? body.body.trim() : "";
+    if (!threadId) return Response.json({ error: "Missing thread id" }, { status: 400 });
+    if (text.length < 1 || text.length > 2000) {
+      return Response.json({ error: "Message must be 1-2000 characters" }, { status: 400 });
+    }
+
+    const found = await db.execute({
+      sql: "SELECT user_a_id, user_b_id FROM dm_threads WHERE id = ? LIMIT 1",
+      args: [threadId],
+    });
+    const thread = found.rows[0] as { user_a_id: string; user_b_id: string } | undefined;
+    if (!thread) return Response.json({ error: "Conversation not found" }, { status: 404 });
+    if (thread.user_a_id !== user.id && thread.user_b_id !== user.id) {
+      return Response.json({ error: "This conversation is private" }, { status: 403 });
+    }
+    const recipient = thread.user_a_id === user.id ? thread.user_b_id : thread.user_a_id;
+
+    const inserted = await db.execute({
+      sql: "INSERT INTO chat_messages (thread_id, sender_id, body) VALUES (?, ?, ?) RETURNING id, created_at",
+      args: [threadId, user.id, text],
+    });
+    const msg = inserted.rows[0] as { id: string; created_at: string };
+    await db.execute({
+      sql: "UPDATE dm_threads SET last_message_at = ? WHERE id = ?",
+      args: [msg.created_at, threadId],
+    });
+    void notify(db, recipient, user.id, "message", threadId, text.slice(0, 140));
+
+    return Response.json({ id: msg.id, created_at: msg.created_at }, { status: 201 });
   } catch (err) {
     const message = err instanceof Error ? err.message : "unknown error";
     return Response.json({ error: message }, { status: 500 });
@@ -1415,6 +1691,8 @@ async function handleChatsSend(req: Request): Promise<Response> {
       sql: "UPDATE chat_threads SET last_message_at = ? WHERE id = ?",
       args: [msgRow.created_at, threadId],
     });
+
+    void notify(db, thread.inventor_id === user.id ? thread.requester_id : thread.inventor_id, user.id, "message", threadId, text.slice(0, 140));
 
     return Response.json({ id: msgRow.id, created_at: msgRow.created_at }, { status: 201 });
   } catch (err) {
@@ -1583,10 +1861,16 @@ async function aiConcept(idea: string): Promise<{ ok: true; data: Record<string,
         model,
         messages: [
           { role: "system", content: system },
-          { role: "user", content: idea.slice(0, 600) },
+          {
+            role: "user",
+            // the variation stamp forces genuinely different output every tap
+            // instead of the same concept with a new title
+            content: `[variation ${Date.now()}-${Math.floor(Math.random() * 1e6)}] ${idea.slice(0, 600)}`,
+          },
         ],
         max_tokens: 1400,
-        temperature: 0.65,
+        temperature: 0.9,
+        top_p: 0.95,
       }),
     });
     if (!res.ok) {
@@ -1733,8 +2017,8 @@ async function handleBrainstorm(req: Request): Promise<Response> {
    The GET serves slices straight out of media_chunks, so seeking a 60MB
    clip never loads more than a couple of chunks into memory. */
 
-const MAX_MEDIA_BYTES = 60_000_000; // 60MB per clip
-const MAX_MEDIA_CHUNKS = 40;
+const MAX_MEDIA_BYTES = 200_000_000; // 200MB per upload (feed posts cap at 100MB)
+const MAX_MEDIA_CHUNKS = 110;
 const MEDIA_CHUNK_BASE64_CAP = 4_400_000; // base64 text length per chunk
 const MEDIA_PATH_RE = /^\/api\/media\/[0-9a-f-]{16,64}$/i;
 const BASE64_RE = /^[A-Za-z0-9+/]+={0,2}$/;
@@ -1978,6 +2262,12 @@ const routes: Record<string, (req: Request) => Promise<Response>> = {
   "chats-list": handleChatsList,
   "chats-messages": handleChatsMessages,
   "chats-send": handleChatsSend,
+  "notifications-list": handleNotificationsList,
+  "notifications-read": handleNotificationsRead,
+  "friends-list": handleFriendsList,
+  "dms-open": handleDmsOpen,
+  "dms-messages": handleDmsMessages,
+  "dms-send": handleDmsSend,
   brainstorm: handleBrainstorm,
   "member-get": handleMemberGet,
   "ai-status": handleAiStatus,
