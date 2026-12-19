@@ -1026,7 +1026,7 @@ async function handleSparkRecipients(req: Request): Promise<Response> {
     const circle = candidates.filter((c) => followings.has(c.other_id));
 
     // hydrate the profile info
-    let profiles = new Map<string, { display_name: string | null; username: string | null; avatar_url: string | null }>();
+    const profiles = new Map<string, { display_name: string | null; username: string | null; avatar_url: string | null }>();
     if (circle.length > 0) {
       const ids = circle.map((c) => c.other_id);
       const placeholders = ids.map(() => "?").join(",");
