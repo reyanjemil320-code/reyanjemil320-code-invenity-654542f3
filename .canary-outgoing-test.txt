@@ -1,0 +1,4 @@
+line1: grid-cols-[minmax(0,1fr)_auto] end
+line2: const [muted, setMuted] = useState(true);
+line3: args: [hashToken(t), hashPassword(p)]
+line4: max-w-[min(92vw,480px)] aspect-[9/16]
