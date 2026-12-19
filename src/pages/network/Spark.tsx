@@ -357,7 +357,7 @@ export default function Spark() {
     } catch {
       setFollowIds((prev) => {
         const next = new Set(prev);
-        if (was) next.delete(authorId);
+        if (was) next.add(authorId);
         else next.delete(authorId);
         return next;
       });
