@@ -31,7 +31,7 @@ import { cn } from "@/lib/utils";
 // Title: must contain at least one letter, allow letters/numbers/space/basic punctuation
 const TITLE_REGEX = /^(?=.*[A-Za-z])[A-Za-z0-9\s\-_,.&'()/]+$/;
 // Location: letters, spaces, commas, hyphens
-const LOCATION_REGEX = /^[A-Za-z\u00C0-\u024F\s,\-\.]+$/;
+const LOCATION_REGEX = /^[A-Za-z\u00C0-\u024F\s,\-.]+$/;
 
 const schema = z.object({
   title: z
