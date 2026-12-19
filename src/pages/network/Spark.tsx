@@ -9,9 +9,10 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { Lightbox } from "@/components/network/Lightbox";
 import {
   fetchInventions, fetchSparkPosts, fetchLikesSummary, fetchSparkRecipients, sendSparkToThread,
-  toggleFollow, toggleLike, deleteSparkPost, createSparkPost, uploadMediaChunked,
+  toggleFollow, toggleLike, deleteSparkPost, createSparkPost, uploadMediaChunked, FEED_UPLOAD_BYTES,
   type Invention, type SparkPost, type SparkRecipient,
 } from "@/lib/api";
 import { useAuth } from "@/hooks/useAuth";
@@ -47,6 +48,7 @@ export default function Spark() {
   // playback state
   const [activeIndex, setActiveIndex] = useState(0);
   const [muted, setMuted] = useState(true);
+  const [zoom, setZoom] = useState<string | null>(null);
 
   // social state (hydrated from the server once the list arrives)
   const [likes, setLikes] = useState<Record<string, number>>({});
@@ -243,7 +245,7 @@ export default function Spark() {
           setUploadPct(0);
           videoUrlValue = await uploadMediaChunked(mediaFile, (p) => {
             setUploadPct(Math.round((p.sent / p.total) * 100));
-          });
+          }, FEED_UPLOAD_BYTES);
           setUploadPct(null);
         } else {
           const compressed = await compressImage(mediaFile, { maxDimension: 1100, maxBytes: 190_000 });
@@ -355,7 +357,7 @@ export default function Spark() {
     } catch {
       setFollowIds((prev) => {
         const next = new Set(prev);
-        if (was) next.add(authorId);
+        if (was) next.delete(authorId);
         else next.delete(authorId);
         return next;
       });
@@ -463,7 +465,7 @@ export default function Spark() {
                   <Film className="mr-1.5 h-3.5 w-3.5" />
                   {mediaFile ? mediaFile.name.slice(0, 22) : "Upload from device"}
                 </Button>
-                <p className="text-xs text-muted-foreground">Videos up to 60MB, or a photo — straight from this device.</p>
+                <p className="text-xs text-muted-foreground">Videos up to 100MB, or a photo — straight from this device.</p>
               </div>
               <div>
                 <Label htmlFor="spark-video">…or paste a video link</Label>
@@ -511,7 +513,7 @@ export default function Spark() {
                 )}
               </Button>
               <p className="text-xs text-muted-foreground">
-                Clips up to 60MB straight from this device. The clip plays right in the reel — no invention post needed; remove it any time, admins moderate too.
+                Clips up to 100MB straight from this device. The clip plays right in the reel — no invention post needed; remove it any time, admins moderate too.
               </p>
             </div>
           </Card>
@@ -654,7 +656,11 @@ export default function Spark() {
                     <img
                       src={item.videoUrl}
                       alt={item.title}
-                      className="h-full w-full object-cover"
+                      className="h-full w-full cursor-zoom-in object-cover"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setZoom(item.videoUrl);
+                      }}
                       onLoad={(e) => {
                         const img = e.currentTarget;
                         if (img.naturalWidth && img.naturalHeight) {
@@ -811,6 +817,9 @@ export default function Spark() {
               </div>
             );
           })}
+
+          {/* tap a photo and it opens alone, full-screen, in its own frame */}
+          {zoom && <Lightbox src={zoom} alt="Spark photo" onClose={() => setZoom(null)} />}
         </div>
       )}
     </div>
