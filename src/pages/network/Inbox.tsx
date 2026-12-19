@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
   ArrowLeft, ArrowUpRight, BadgeCheck, Check, Hourglass, Loader2,
-  MessageSquare, Send, ShieldCheck, X, XCircle,
+  MessageSquare, Send, ShieldCheck, Users, X, XCircle,
 } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -13,14 +13,18 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useAuth } from "@/hooks/useAuth";
 import {
   decideTechRequest, fetchChatMessages, fetchChatThreads, fetchTechRequests,
-  sendChatMessage, type ChatMessage, type ChatThread, type TechRequestIncoming, type TechRequestOutgoing,
+  sendChatMessage, fetchFriends, openDm, fetchDmMessages, sendDmMessage,
+  type ChatMessage, type ChatThread, type Friend, type DmMessage,
+  type TechRequestIncoming, type TechRequestOutgoing,
 } from "@/lib/api";
 import { toast } from "sonner";
 
 /**
- * Inbox — two halves of The Network's private side:
- *  1. Access requests to technical explanations (incoming to review, outgoing to track)
- *  2. Private two-person chats (inventor <-> the member who asked about the invention)
+ * Inbox — three halves of The Network's private side:
+ *  1. Your people — everyone who follows you lands here automatically;
+ *     follow them back and you land in theirs. Tap to chat directly.
+ *  2. Access requests to technical explanations (incoming + outgoing)
+ *  3. Private two-person chats (inventor <-> the member who asked)
  */
 
 function statusBadge(status: string) {
@@ -202,6 +206,118 @@ function ChatPanel({ thread, onBack }: { thread: ChatThread; onBack: () => void 
   );
 }
 
+function DmPanel({ friend, threadId, onBack }: { friend: Friend; threadId: string; onBack: () => void }) {
+  const [messages, setMessages] = useState<DmMessage[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [draft, setDraft] = useState("");
+  const [sending, setSending] = useState(false);
+  const bottomRef = useRef<HTMLDivElement>(null);
+
+  const load = useCallback(async () => {
+    try {
+      const list = await fetchDmMessages(threadId);
+      setMessages(list);
+    } catch {
+      /* keep current messages on transient errors */
+    } finally {
+      setLoading(false);
+    }
+  }, [threadId]);
+
+  useEffect(() => {
+    setLoading(true);
+    void load();
+    const timer = window.setInterval(() => void load(), 5000);
+    return () => window.clearInterval(timer);
+  }, [load]);
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages.length]);
+
+  const submit = async () => {
+    const text = draft.trim();
+    if (!text || sending) return;
+    setSending(true);
+    try {
+      await sendDmMessage(threadId, text);
+      setDraft("");
+      await load();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not send the message.");
+    } finally {
+      setSending(false);
+    }
+  };
+
+  return (
+    <div className="flex h-full flex-col">
+      <div className="mb-3 flex items-center gap-3">
+        <Button variant="ghost" size="icon" className="h-8 w-8 rounded-full" onClick={onBack} aria-label="Back to inbox">
+          <ArrowLeft className="h-4 w-4" />
+        </Button>
+        <Avatar className="h-9 w-9 border border-accent/40">
+          {friend.avatar && <AvatarImage src={friend.avatar} alt={friend.name} />}
+          <AvatarFallback className="bg-primary/10 text-xs font-bold text-primary">
+            {friend.name.slice(0, 1).toUpperCase()}
+          </AvatarFallback>
+        </Avatar>
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-sm font-semibold">{friend.name}</p>
+          <p className="truncate text-xs text-muted-foreground">
+            {friend.username ? `@${friend.username}` : "Private chat"}
+            {friend.follows_me && friend.i_follow ? " · you follow each other" : friend.follows_me ? " · follows you" : " · you follow them"}
+          </p>
+        </div>
+      </div>
+
+      <Card className="glass-strong flex min-h-[50vh] flex-1 flex-col overflow-hidden p-0">
+        <div className="flex-1 space-y-3 overflow-y-auto p-4">
+          {loading ? (
+            <div className="flex items-center justify-center gap-3 py-10 text-muted-foreground">
+              <Loader2 className="h-4 w-4 animate-spin text-accent" /> Loading messages…
+            </div>
+          ) : messages.length === 0 ? (
+            <p className="py-10 text-center text-sm text-muted-foreground">
+              No messages yet. Say hello — you two found each other through the follow.
+            </p>
+          ) : (
+            messages.map((m) => (
+              <div key={m.id} className={`flex ${m.mine ? "justify-end" : "justify-start"}`}>
+                <div
+                  className={`max-w-[80%] rounded-2xl px-4 py-2 text-sm ${
+                    m.mine
+                      ? "rounded-br-sm bg-gradient-primary text-primary-foreground"
+                      : "rounded-bl-sm border border-border/60 bg-secondary/60"
+                  }`}
+                >
+                  <p className="whitespace-pre-wrap break-words">{m.body}</p>
+                  <p className={`mt-1 text-[10px] ${m.mine ? "text-primary-foreground/70" : "text-muted-foreground"}`}>
+                    {new Date(m.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                  </p>
+                </div>
+              </div>
+            ))
+          )}
+          <div ref={bottomRef} />
+        </div>
+        <div className="flex items-center gap-2 border-t border-border/60 p-3">
+          <Input
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void submit(); } }}
+            placeholder="Write a message…"
+            className="rounded-full border-border/60"
+          />
+          <Button size="icon" className="shrink-0 rounded-full bg-gradient-primary" onClick={submit} disabled={sending || draft.trim().length === 0} aria-label="Send message">
+            {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+          </Button>
+        </div>
+      </Card>
+    </div>
+  );
+}
+
 export default function Inbox() {
   const { user } = useAuth();
   const navigate = useNavigate();
@@ -211,15 +327,20 @@ export default function Inbox() {
   const [incoming, setIncoming] = useState<TechRequestIncoming[]>([]);
   const [outgoing, setOutgoing] = useState<TechRequestOutgoing[]>([]);
   const [threads, setThreads] = useState<ChatThread[]>([]);
+  const [friends, setFriends] = useState<Friend[]>([]);
   const [loading, setLoading] = useState(true);
   const [requestsTab, setRequestsTab] = useState<string>("incoming");
+  const [dmWith, setDmWith] = useState<Friend | null>(null);
+  const [dmThreadId, setDmThreadId] = useState<string | null>(null);
+  const [dmOpening, setDmOpening] = useState(false);
 
   const load = useCallback(async () => {
     try {
-      const [reqs, chat] = await Promise.all([fetchTechRequests(), fetchChatThreads()]);
+      const [reqs, chat, ppl] = await Promise.all([fetchTechRequests(), fetchChatThreads(), fetchFriends().catch(() => [])]);
       setIncoming(reqs.incoming);
       setOutgoing(reqs.outgoing);
       setThreads(chat);
+      setFriends(ppl);
     } catch {
       /* transient */
     } finally {
@@ -259,6 +380,28 @@ export default function Inbox() {
   const openThread = openThreadId ? threads.find((t) => t.id === openThreadId) : null;
   const pendingCount = incoming.filter((r) => r.status === "pending").length;
 
+  const startDm = async (friend: Friend) => {
+    if (dmOpening) return;
+    setDmOpening(true);
+    try {
+      const dm = await openDm(friend.id);
+      setDmWith(friend);
+      setDmThreadId(dm.thread_id);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not open the chat.");
+    } finally {
+      setDmOpening(false);
+    }
+  };
+
+  if (dmWith && dmThreadId) {
+    return (
+      <div className="mx-auto w-full max-w-2xl px-4 py-6">
+        <DmPanel friend={dmWith} threadId={dmThreadId} onBack={() => { setDmWith(null); setDmThreadId(null); }} />
+      </div>
+    );
+  }
+
   if (openThread) {
     return (
       <div className="mx-auto w-full max-w-2xl px-4 py-6">
@@ -272,7 +415,7 @@ export default function Inbox() {
       <div className="animate-rise mb-5">
         <h1 className="text-2xl font-bold">Inbox</h1>
         <p className="text-sm text-muted-foreground">
-          Permission requests for your technical explanations and your private conversations.
+          Your people, permission requests for your technical explanations, and your private conversations.
         </p>
       </div>
 
@@ -283,7 +426,15 @@ export default function Inbox() {
         </div>
       ) : (
         <Tabs defaultValue="requests" className="w-full">
-          <TabsList className="grid w-full grid-cols-2 rounded-full">
+          <TabsList className="grid w-full grid-cols-3 rounded-full">
+            <TabsTrigger value="friends" className="rounded-full">
+              <Users className="mr-1.5 h-3.5 w-3.5" /> People
+              {friends.length > 0 && (
+                <span className="ml-2 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-accent px-1.5 text-[10px] font-bold text-accent-foreground">
+                  {friends.length}
+                </span>
+              )}
+            </TabsTrigger>
             <TabsTrigger value="requests" className="rounded-full">
               Access requests
               {pendingCount > 0 && (
@@ -292,8 +443,47 @@ export default function Inbox() {
                 </span>
               )}
             </TabsTrigger>
-            <TabsTrigger value="chats" className="rounded-full">Private chats</TabsTrigger>
+            <TabsTrigger value="chats" className="rounded-full">Chats</TabsTrigger>
           </TabsList>
+
+          <TabsContent value="friends" className="mt-5 space-y-3">
+            {friends.length === 0 ? (
+              <Card className="glass-strong p-8 text-center">
+                <Users className="mx-auto mb-3 h-8 w-8 text-accent/70" />
+                <p className="text-sm font-semibold">No connections yet</p>
+                <p className="mt-2 text-sm text-muted-foreground">
+                  The moment someone follows you they appear here — your inbox grows by itself.
+                  Follow them back and you appear in theirs.
+                </p>
+              </Card>
+            ) : (
+              friends.map((f) => (
+                <Card key={f.id} className="glass-strong card-lift p-0 transition-smooth hover:border-accent/40">
+                  <button
+                    className="flex w-full items-center gap-3 p-4 text-left"
+                    onClick={() => void startDm(f)}
+                    data-cursor={`Chat with ${f.name}`}
+                  >
+                    <Avatar className="h-11 w-11 border border-accent/40">
+                      {f.avatar && <AvatarImage src={f.avatar} alt={f.name} />}
+                      <AvatarFallback className="bg-primary/10 text-sm font-bold text-primary">
+                        {f.name.slice(0, 1).toUpperCase()}
+                      </AvatarFallback>
+                    </Avatar>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-semibold">{f.name}</p>
+                      <p className="truncate text-xs text-muted-foreground">
+                        {f.username ? `@${f.username}` : "Member"}
+                        {f.follows_me && f.i_follow ? " · mutual" : f.follows_me ? " · follows you" : " · you follow them"}
+                      </p>
+                    </div>
+                    {dmOpening && <Loader2 className="h-4 w-4 animate-spin text-accent" />}
+                    <Send className="h-4 w-4 shrink-0 text-accent" />
+                  </button>
+                </Card>
+              ))
+            )}
+          </TabsContent>
 
           <TabsContent value="requests" className="mt-5 space-y-5">
             <Tabs value={requestsTab} onValueChange={setRequestsTab}>

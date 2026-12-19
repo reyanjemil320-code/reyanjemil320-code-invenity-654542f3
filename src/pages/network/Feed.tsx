@@ -18,10 +18,12 @@ import {
 import { useAuth } from "@/hooks/useAuth";
 import {
   fetchInvention, createNetworkPost, deleteNetworkPost, fetchNetworkPosts,
-  fetchLikesSummary, toggleLike, toggleFollow, uploadMediaChunked, type InventionDetail, type NetworkPost,
+  FEED_UPLOAD_BYTES, fetchLikesSummary, toggleLike, toggleFollow, uploadMediaChunked, type InventionDetail, type NetworkPost,
 } from "@/lib/api";
 import { compressImage } from "@/lib/media";
 import { AutoVideo } from "@/components/home/TrendingNow";
+import { Lightbox } from "@/components/network/Lightbox";
+import { SendToDialog } from "@/components/network/SendToDialog";
 import { toast } from "sonner";
 
 /**
@@ -122,6 +124,7 @@ function HomeSpotlight() {
               className="mb-4 flex items-center gap-3 rounded-2xl border border-accent/30 bg-accent/5 p-3 transition-smooth hover:border-accent/60 hover:bg-accent/10"
             >
               <Avatar className="h-10 w-10 border-2 border-accent/50">
+                {author?.avatar_url && <AvatarImage src={author.avatar_url} alt={inventorName} />}
                 <AvatarFallback className="bg-primary/20 text-sm font-bold text-primary">
                   {initial}
                 </AvatarFallback>
@@ -232,6 +235,8 @@ function PostCard({
   const [likeBusy, setLikeBusy] = useState(false);
   const [following, setFollowing] = useState(!!post.viewer_follows_author);
   const [followBusy, setFollowBusy] = useState(false);
+  const [sendOpen, setSendOpen] = useState(false);
+  const [lightbox, setLightbox] = useState<string | null>(null);
 
   const postUrl = `${window.location.origin}/network/feed#post-${post.id}`;
   const shareText = post.body.length > 90 ? `${post.body.slice(0, 90)}…` : post.body;
@@ -345,7 +350,14 @@ function PostCard({
       <p className="whitespace-pre-wrap px-5 py-3 text-sm leading-relaxed">{post.body}</p>
 
       {post.image_url && (
-        <img src={post.image_url} alt="Post photo" className="max-h-[420px] w-full border-y border-border/40 object-cover" loading="lazy" />
+        <button
+          type="button"
+          className="block w-full cursor-zoom-in"
+          onClick={() => setLightbox(post.image_url!)}
+          aria-label="Open the photo full-screen"
+        >
+          <img src={post.image_url} alt="Post photo" className="max-h-[420px] w-full border-y border-border/40 object-cover" loading="lazy" />
+        </button>
       )}
 
       {post.video_url && <PostVideo src={post.video_url} />}
@@ -399,11 +411,8 @@ function PostCard({
             <DropdownMenuItem onClick={copyLink}>
               <Link2 className="mr-2 h-3.5 w-3.5" /> Copy link
             </DropdownMenuItem>
-            <DropdownMenuItem
-              onClick={() =>
-                window.open(`https://wa.me/?text=${encodeURIComponent(`${shareText}\n${postUrl}`)}`, "_blank")}
-            >
-              <MessageCircle className="mr-2 h-3.5 w-3.5" /> WhatsApp
+            <DropdownMenuItem onClick={() => setSendOpen(true)}>
+              <MessageCircle className="mr-2 h-3.5 w-3.5" /> Send to a member
             </DropdownMenuItem>
             <DropdownMenuItem
               onClick={() =>
@@ -424,12 +433,19 @@ function PostCard({
           variant="ghost"
           size="sm"
           className="h-8 rounded-lg px-3 text-xs text-muted-foreground"
-          onClick={() =>
-            window.open(`https://wa.me/?text=${encodeURIComponent(`${shareText}\n${postUrl}`)}`, "_blank")}
+          onClick={() => setSendOpen(true)}
         >
           <Send className="mr-1.5 h-3.5 w-3.5" /> Send
         </Button>
       </div>
+
+      {/* in-app send: straight into a member's inbox, no external apps */}
+      <SendToDialog open={sendOpen} onOpenChange={setSendOpen} message={`${shareText}\n${postUrl}`} />
+
+      {/* tap a photo to see it full-screen, individually */}
+      {lightbox && (
+        <Lightbox src={lightbox} alt="Post photo" onClose={() => setLightbox(null)} />
+      )}
     </Card>
   );
 }
@@ -510,7 +526,7 @@ export default function Feed() {
         setUploadPct(0);
         videoUrl = await uploadMediaChunked(videoFile, (p) => {
           setUploadPct(Math.round((p.sent / p.total) * 100));
-        });
+        }, FEED_UPLOAD_BYTES);
         setUploadPct(null);
       }
       await createNetworkPost({ body: body.trim(), image_url: imageUrl, video_url: videoUrl });
@@ -588,8 +604,8 @@ export default function Feed() {
                     className="hidden"
                     onChange={(e) => {
                       const f = e.target.files?.[0] ?? null;
-                      if (f && f.size > 60_000_000) {
-                        toast.error("Clips can be up to 60MB — trim it first.");
+                      if (f && f.size > FEED_UPLOAD_BYTES) {
+                        toast.error("Feed clips can be up to 100MB — trim it first.");
                         return;
                       }
                       setVideoFile(f);
