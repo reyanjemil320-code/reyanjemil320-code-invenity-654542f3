@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, Link } from "react-router-dom";
+import { useAuth } from "@/hooks/useAuth";
 import {
   Brain, CheckCircle2, CircleDot, Copy, Lightbulb, Loader2, RotateCcw,
   ArrowRight, Wrench,
 } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
+import { Logo } from "@/components/Logo";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -43,6 +45,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 
 export default function AIBrainstorm() {
   const navigate = useNavigate();
+  const { isAdmin, loading: authLoading } = useAuth();
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [concept, setConcept] = useState<BrainstormConcept | null>(null);
@@ -63,6 +66,40 @@ export default function AIBrainstorm() {
       cancelled = true;
     };
   }, []);
+
+  // Admin-only gate: the AI Brainstorm report is the controller's tool.
+  // Deliberately placed AFTER every hook so React's hook order stays stable.
+  // While the session is being checked we show a quiet spinner (no flash of
+  // the denial), and anyone else gets a clean "admins only" panel — the
+  // endpoint itself 403s too, so this is convenience, not the enforcement.
+  if (authLoading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-background">
+        <Loader2 className="text-accent h-6 w-6 animate-spin" />
+      </div>
+    );
+  }
+  if (!isAdmin) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-background px-4">
+        <div className="bg-gradient-mesh pointer-events-none absolute inset-0" />
+        <Card className="glass-strong elegant-shadow relative w-full max-w-md border-accent/30 p-8 text-center">
+          <div className="flex justify-center">
+            <Logo showText={false} size="lg" />
+          </div>
+          <h1 className="gradient-text mt-4 text-2xl font-bold">Admins only</h1>
+          <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
+            The AI Brainstorm is the site controller's workshop — it shapes raw ideas
+            into full concept reports and is not part of the public inventor experience.
+            Everything else stays open: browse inventions, post yours, and meet the network.
+          </p>
+          <Button asChild className="mt-6 rounded-full bg-gradient-primary">
+            <Link to="/">Back to the home page</Link>
+          </Button>
+        </Card>
+      </div>
+    );
+  }
 
   const run = async (idea: string) => {
     if (loading) return;
@@ -86,7 +123,7 @@ export default function AIBrainstorm() {
 
   /** Hand the whole concept to the post form: it prefills everything,
    * the inventor only adds pictures/details, and the published idea
-   * carries the "AI brainstormed" badge automatically. */
+n   * carries the "AI brainstormed" badge automatically. */
   const postAsIdea = () => {
     if (!concept) return;
     const howItWorks = concept.how_it_works.map((s, i) => `${i + 1}. ${s}`).join("\n");
@@ -184,7 +221,9 @@ export default function AIBrainstorm() {
             )}
           </Card>
 
-          {aiStatus && !aiStatus.configured && (
+          {/* Server wiring hints are for the controller (admin) only —
+              inventors just use the engine, whatever is under the hood. */}
+          {isAdmin && aiStatus && !aiStatus.configured && (
             <Card className="mb-6 border-border/60 p-3 text-xs text-muted-foreground">
               The built-in engine shapes ideas offline. To plug in a real model, set{" "}
               <code className="rounded bg-secondary/60 px-1 py-0.5 text-[11px]">HF_TOKEN</code>{" "}
@@ -193,7 +232,9 @@ export default function AIBrainstorm() {
             </Card>
           )}
 
-          {aiStatus?.configured && concept && !loading && engine === "template" && (
+          {/* The honest model-status report — controller eyes only. Regular
+              inventors get the draft either way, without the plumbing talk. */}
+          {isAdmin && aiStatus?.configured && concept && !loading && engine === "template" && (
             <Card className="mb-6 border-warning/40 bg-warning/5 p-3 text-xs text-warning">
               <span className="font-semibold">Honest report:</span> your HF key is connected
               ({aiStatus.model}), but the model call failed just now
@@ -310,7 +351,7 @@ export default function AIBrainstorm() {
                 <Section title="Challenges to solve">
                   <ul className="space-y-1.5">
                     {concept.challenges.map((s, i) => (
-                      <li key={i} className="flex gap-2 text-sm text-muted-foreground">
+                      <li key={i} className="flex gap-2 text-sm leading-relaxed text-muted-foreground">
                         <CircleDot className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" /> {s}
                       </li>
                     ))}
