@@ -116,9 +116,15 @@ export default function PostInvention() {
   // whole form; the published idea is then flagged "AI brainstormed".
   const [aiDrafted, setAiDrafted] = useState(false);
   useEffect(() => {
-    const raw = sessionStorage.getItem("invenity:brainstorm-draft");
-    if (!raw) return;
-    sessionStorage.removeItem("invenity:brainstorm-draft");
+    let raw: string | null = null;
+    try {
+      raw = sessionStorage.getItem("invenity:brainstorm-draft");
+      if (!raw) return;
+      sessionStorage.removeItem("invenity:brainstorm-draft");
+    } catch {
+      // The post form remains usable when browser storage is restricted.
+      return;
+    }
     try {
       const d = JSON.parse(raw) as {
         title?: string;
