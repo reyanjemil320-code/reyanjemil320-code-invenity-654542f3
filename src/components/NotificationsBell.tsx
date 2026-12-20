@@ -68,15 +68,19 @@ export function NotificationsBell() {
   const [unread, setUnread] = useState(0);
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState(false);
   const pollRef = useRef<number | null>(null);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (): Promise<number | null> => {
     try {
       const res = await fetchNotifications();
       setItems(res.items);
       setUnread(res.unread);
+      setLoadError(false);
+      return res.unread;
     } catch {
-      /* silent — the bell never shouts errors */
+      setLoadError(true);
+      return null;
     }
   }, []);
 
@@ -84,6 +88,7 @@ export function NotificationsBell() {
     if (!user) {
       setItems([]);
       setUnread(0);
+      setLoadError(false);
       return;
     }
     void load();
@@ -97,11 +102,16 @@ export function NotificationsBell() {
     setOpen(next);
     if (next && user) {
       setLoading(true);
-      await load();
+      const unreadCount = await load();
       setLoading(false);
-      if (unread > 0) {
-        setUnread(0);
-        void markNotificationsRead();
+      if (unreadCount !== null && unreadCount > 0) {
+        try {
+          await markNotificationsRead();
+          setUnread(0);
+          setItems((current) => current.map((item) => ({ ...item, read: true })));
+        } catch {
+          // Keep the unread indicator if marking notifications read fails.
+        }
       }
     }
   };
@@ -133,8 +143,10 @@ export function NotificationsBell() {
         </div>
         <div className="max-h-[55vh] overflow-y-auto">
           {items.length === 0 ? (
-            <p className="px-4 py-8 text-center text-sm text-muted-foreground">
-              Nothing yet. When people follow you, message you, like or view your work — it all lands here.
+            <p role={loadError ? "alert" : undefined} className={`px-4 py-8 text-center text-sm ${loadError ? "text-destructive" : "text-muted-foreground"}`}>
+              {loadError
+                ? "Notifications are temporarily unavailable. Please try again later."
+                : "Nothing yet. When people follow you, message you, like or view your work — it all lands here."}
             </p>
           ) : (
             items.map((n) => (

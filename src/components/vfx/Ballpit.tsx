@@ -22,7 +22,8 @@ export default function Ballpit({
 }: BallpitProps) {
   const ref = useCanvas(
     (w, h) => {
-      const n = Math.min(count, 140);
+      const n = Math.max(0, Math.min(Math.floor(count), 140));
+      const palette = colors.length ? colors : ["#5227FF", "#A6C8FF", "#FF9FFC", "#22D3EE"];
       const balls = Array.from({ length: n }, () => {
         const r = 6 + Math.random() * 22;
         return {
@@ -31,7 +32,7 @@ export default function Ballpit({
           vx: (Math.random() - 0.5) * 2.4,
           vy: (Math.random() - 0.5) * 2.4,
           r,
-          c: colors[Math.floor(Math.random() * colors.length)],
+          c: palette[Math.floor(Math.random() * palette.length)],
         };
       });
 

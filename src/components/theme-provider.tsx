@@ -27,7 +27,13 @@ export function ThemeProvider({
   const [theme, setThemeState] = useState<Theme>(() => {
     if (forcedTheme) return forcedTheme;
     if (typeof window === "undefined") return defaultTheme;
-    return (localStorage.getItem(storageKey) as Theme) || defaultTheme;
+    try {
+      const stored = localStorage.getItem(storageKey);
+      if (stored === "dark" || stored === "light" || stored === "system") return stored;
+    } catch {
+      // Storage can be unavailable in private or restricted browsing contexts.
+    }
+    return defaultTheme;
   });
 
   const [resolvedTheme, setResolvedTheme] = useState<"dark" | "light">(
@@ -58,7 +64,11 @@ export function ThemeProvider({
   }, [theme, forcedTheme]);
 
   const setTheme = (t: Theme) => {
-    localStorage.setItem(storageKey, t);
+    try {
+      localStorage.setItem(storageKey, t);
+    } catch {
+      // The in-memory theme still works when storage is unavailable.
+    }
     setThemeState(t);
   };
 
