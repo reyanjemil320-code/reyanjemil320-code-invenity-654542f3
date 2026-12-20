@@ -6,6 +6,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { ThemeProvider } from "@/components/theme-provider";
 import { AuthProvider } from "@/hooks/useAuth";
 import MustChangePasswordGate from "@/components/MustChangePasswordGate";
+import ErrorBoundary from "@/components/ErrorBoundary";
 
 import Index from "./pages/Index";
 import Auth from "./pages/Auth";
@@ -33,11 +34,17 @@ const App = () => (
     <ThemeProvider defaultTheme="dark">
       <AuthProvider>
         <TooltipProvider>
-          <MustChangePasswordGate />
           <Toaster />
           <Sonner />
           <BrowserRouter>
-            <Routes>
+            {/* MUST live inside <BrowserRouter>: the full-screen gate renders
+                <Logo/>, which calls useNavigate(). Mounted outside the Router
+                it crashed with "useNavigate may be used only in the context of
+                a <Router>" the moment an admin with the seeded default
+                password signed in — unmounting the whole app to a white page. */}
+            <MustChangePasswordGate />
+            <ErrorBoundary>
+              <Routes>
               <Route path="/" element={<Index />} />
               <Route path="/auth" element={<Auth />} />
               <Route path="/reset-password" element={<ResetPassword />} />
@@ -63,7 +70,8 @@ const App = () => (
               <Route path="/spark-arena" element={<SparkArena />} />
               <Route path="/admin" element={<AdminDashboard />} />
               <Route path="*" element={<NotFound />} />
-            </Routes>
+              </Routes>
+            </ErrorBoundary>
           </BrowserRouter>
         </TooltipProvider>
       </AuthProvider>
