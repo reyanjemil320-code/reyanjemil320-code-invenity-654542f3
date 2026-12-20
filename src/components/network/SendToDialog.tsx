@@ -24,17 +24,32 @@ export function SendToDialog({
 }) {
   const [friends, setFriends] = useState<Friend[]>([]);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState(false);
   const [query, setQuery] = useState("");
   const [sendingTo, setSendingTo] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
+    let active = true;
     setLoading(true);
+    setLoadError(false);
     setQuery("");
     fetchFriends()
-      .then(setFriends)
-      .catch(() => setFriends([]))
-      .finally(() => setLoading(false));
+      .then((list) => {
+        if (active) setFriends(list);
+      })
+      .catch(() => {
+        if (active) {
+          setFriends([]);
+          setLoadError(true);
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, [open]);
 
   const filtered = useMemo(() => {
@@ -86,6 +101,10 @@ export function SendToDialog({
             <div className="flex items-center justify-center gap-2 py-8 text-sm text-muted-foreground">
               <Loader2 className="h-4 w-4 animate-spin text-accent" /> Loading your connections…
             </div>
+          ) : loadError ? (
+            <p role="alert" className="py-8 text-center text-sm text-destructive">
+              Your connections couldn't be loaded. Please try again.
+            </p>
           ) : filtered.length === 0 ? (
             <p className="py-8 text-center text-sm text-muted-foreground">
               No connections yet. Follow members in The Network and they appear here — and in your inbox.

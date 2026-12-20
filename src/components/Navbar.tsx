@@ -27,7 +27,10 @@ async function inviteFriends() {
       await nav.share({ title: "INVENITY", text, url });
       return;
     }
-    await nav!.clipboard.writeText(`${text} ${url}`);
+    if (!nav?.clipboard?.writeText) {
+      throw new Error("Clipboard access is unavailable");
+    }
+    await nav.clipboard.writeText(`${text} ${url}`);
     toast.success("Invite link copied — paste it anywhere to bring inventors in.");
   } catch (err) {
     if (err instanceof Error && err.name === "AbortError") return; // dismissed sheet
