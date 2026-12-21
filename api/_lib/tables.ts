@@ -17,7 +17,15 @@ let ensured: Promise<void> | null = null;
 
 // Bump when the DDL inside run() changes — that is what triggers the
 // migrations to run again on the next cold start.
-const SCHEMA_VERSION = "2026-12-17.1";
+//
+// 2026-12-21.1 — CRITICAL bump: the `network_posts.video_url` ALTER below was
+// added while the DB was already stamped 2026-12-17.1, so the fast path kept
+// skipping it and EVERY network post died with
+// "table network_posts has no column named video_url". Bumping the version
+// forces the guarded ALTERs (and the new spark_comments table) to run once on
+// the existing database. All statements here stay idempotent, so the re-run
+// is safe.
+const SCHEMA_VERSION = "2026-12-21.1";
 
 // The admin controller account. It is a REAL users row (email `admin`)
 // with the admin role. The seed password comes from the ADMIN_DEFAULT_PASSWORD
@@ -303,6 +311,23 @@ async function run(db: Client): Promise<void> {
   `);
   try {
     await db.execute("CREATE INDEX IF NOT EXISTS idx_spark_likes_spark ON spark_likes (spark_id)");
+  } catch {
+    /* index already exists */
+  }
+
+  // Comments on reel clips (spark_posts). One row per comment; the panel
+  // lists them newest-first with the author joined from profiles.
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS spark_comments (
+      id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
+      spark_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      body TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    )
+  `);
+  try {
+    await db.execute("CREATE INDEX IF NOT EXISTS idx_spark_comments_spark ON spark_comments (spark_id, created_at)");
   } catch {
     /* index already exists */
   }
