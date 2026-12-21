@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
-  Check, Copy, Film, Flame, Heart, Lightbulb, Loader2, Plus, Send, UserCheck, UserPlus,
-  Volume2, VolumeX, Video, X,
+  Check, Copy, Film, Flame, Heart, Lightbulb, Loader2, MessageCircle, Plus, Send, Trash2,
+  UserCheck, UserPlus, Volume2, VolumeX, Video, X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -13,19 +13,34 @@ import { Lightbox } from "@/components/network/Lightbox";
 import {
   fetchInventions, fetchSparkPosts, fetchLikesSummary, fetchSparkRecipients, sendSparkToThread,
   toggleFollow, toggleLike, deleteSparkPost, createSparkPost, uploadMediaChunked, FEED_UPLOAD_BYTES,
-  type Invention, type SparkPost, type SparkRecipient,
+  fetchSparkComments, addSparkComment, deleteSparkComment,
+  type Invention, type SparkPost, type SparkComment, type SparkRecipient,
 } from "@/lib/api";
 import { useAuth } from "@/hooks/useAuth";
 import { compressImage } from "@/lib/media";
 import { toast } from "sonner";
 
 /**
- * Spark — the Invenity reel. A vertical, swipe-through feed of demo clips:
+ * Showcase — the Invenity reel. A vertical, swipe-through feed of demo clips:
  * videos members add straight here (device upload or link) plus the videos
  * attached to inventions. The clip in view plays by itself; every slide
- * carries its creator and the full social row — like, send to a member you
- * know, share — the way short-video apps do it.
+ * carries its creator and the full social row — like, comment, send to a
+ * member you know, share — the way short-video apps do it.
  */
+
+function timeAgo(iso: string): string {
+  const then = new Date(iso).getTime();
+  if (Number.isNaN(then)) return "";
+  const secs = Math.max(1, Math.floor((Date.now() - then) / 1000));
+  if (secs < 60) return "just now";
+  const mins = Math.floor(secs / 60);
+  if (mins < 60) return `${mins}m ago`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  if (days < 7) return `${days}d ago`;
+  return new Date(iso).toLocaleDateString();
+}
 
 interface ReelItem {
   key: string;
@@ -61,6 +76,18 @@ export default function Spark() {
   const [recipientsLoading, setRecipientsLoading] = useState(false);
   const [sentTo, setSentTo] = useState<Set<string>>(new Set());
 
+  // the comments panel
+  const [commentsFor, setCommentsFor] = useState<ReelItem | null>(null);
+  const [comments, setComments] = useState<SparkComment[]>([]);
+  const [commentsLoading, setCommentsLoading] = useState(false);
+  const [commentDraft, setCommentDraft] = useState("");
+  const [commentBusy, setCommentBusy] = useState(false);
+  const [commentCounts, setCommentCounts] = useState<Record<string, number>>({});
+
+  // clips whose bytes arrived damaged — shown as an honest "cannot play"
+  // card instead of a pitch-black player
+  const [broken, setBroken] = useState<Set<string>>(new Set());
+
   // the direct add-video form
   const [adding, setAdding] = useState(false);
   const [videoUrl, setVideoUrl] = useState("");
@@ -90,7 +117,7 @@ export default function Spark() {
         poster: null,
         title: s.title,
         desc: s.caption ?? "",
-        category: "Spark",
+        category: "Showcase",
         to: null,
         author: {
           userId: s.user_id,
@@ -130,6 +157,7 @@ export default function Spark() {
         if (cancelled) return;
         const reel = buildItems(sparks, inventions);
         setItems(reel);
+        setCommentCounts(Object.fromEntries(sparks.map((s) => [s.id, s.comment_count ?? 0])));
 
         // hydrate like counts + which authors the viewer follows
         const sparkIds = sparks.map((s) => s.id);
@@ -223,7 +251,7 @@ export default function Spark() {
 
   const openAdd = () => {
     if (!user) {
-      toast.error("Sign in to add a video to the Spark.");
+      toast.error("Sign in to add a clip to the Showcase.");
       return;
     }
     setAdding(true);
@@ -232,7 +260,7 @@ export default function Spark() {
   const submitVideo = async () => {
     if (posting) return;
     if (!title.trim()) {
-      toast.error("Give the spark a short title.");
+      toast.error("Give the clip a short title.");
       return;
     }
     setPosting(true);
@@ -255,7 +283,7 @@ export default function Spark() {
         throw new Error("Pick a video or photo from your device, or paste an https link.");
       }
       const { id } = await createSparkPost({ video_url: videoUrlValue, title: title.trim(), caption: caption.trim() });
-      toast.success("Added to the Spark.");
+      toast.success("Added to the Showcase.");
       setVideoUrl("");
       setTitle("");
       setCaption("");
@@ -263,7 +291,7 @@ export default function Spark() {
       if (mediaInputRef.current) mediaInputRef.current.value = "";
       setAdding(false);
 
-      // put the new spark at the top of the reel and jump to it
+      // put the new clip at the top of the reel and jump to it
       setItems((prev) => {
         const next: ReelItem = {
           key: `spark-${id}`,
@@ -272,7 +300,7 @@ export default function Spark() {
           poster: null,
           title: title.trim(),
           desc: caption.trim(),
-          category: "Spark",
+          category: "Showcase",
           to: null,
           author: {
             userId: user?.id ?? "",
@@ -297,15 +325,15 @@ export default function Spark() {
     try {
       await deleteSparkPost(id);
       setItems((prev) => prev.filter((p) => p.sparkId !== id));
-      toast.success("Video removed from the Spark.");
+      toast.success("Clip removed from the Showcase.");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not remove the video.");
+      toast.error(err instanceof Error ? err.message : "Could not remove the clip.");
     }
   };
 
   const onLike = async (item: ReelItem) => {
     if (!item.sparkId) {
-      toast.info("Likes live on member sparks — open the invention to support it there.");
+      toast.info("Likes live on member clips — open the invention to support it there.");
       return;
     }
     const id = item.sparkId;
@@ -389,7 +417,7 @@ export default function Spark() {
 
   const openSend = async (item: ReelItem) => {
     if (!user) {
-      toast.error("Sign in to send sparks to members.");
+      toast.error("Sign in to send clips to members.");
       return;
     }
     if (!item.sparkId) {
@@ -420,6 +448,59 @@ export default function Spark() {
     }
   };
 
+  /* ------------------------------ comments -------------------------------- */
+
+  const openComments = async (item: ReelItem) => {
+    if (!item.sparkId) {
+      toast.info("Comments live on member clips — open the invention to talk about it there.");
+      return;
+    }
+    if (!user) {
+      toast.error("Sign in to comment on clips.");
+      return;
+    }
+    setCommentsFor(item);
+    setComments([]);
+    setCommentsLoading(true);
+    try {
+      const list = await fetchSparkComments(item.sparkId);
+      setComments(list);
+    } catch {
+      /* empty list on transient errors */
+    } finally {
+      setCommentsLoading(false);
+    }
+  };
+
+  const submitComment = async () => {
+    const item = commentsFor;
+    const text = commentDraft.trim();
+    if (!item?.sparkId || !text || commentBusy) return;
+    setCommentBusy(true);
+    try {
+      const created = await addSparkComment(item.sparkId, text);
+      setComments((prev) => [created, ...prev]);
+      setCommentDraft("");
+      setCommentCounts((prev) => ({ ...prev, [item.sparkId as string]: (prev[item.sparkId as string] ?? 0) + 1 }));
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not post the comment.");
+    } finally {
+      setCommentBusy(false);
+    }
+  };
+
+  const removeComment = async (id: string) => {
+    const item = commentsFor;
+    if (!item?.sparkId) return;
+    try {
+      await deleteSparkComment(id);
+      setComments((prev) => prev.filter((c) => c.id !== id));
+      setCommentCounts((prev) => ({ ...prev, [item.sparkId as string]: Math.max(0, (prev[item.sparkId as string] ?? 1) - 1) }));
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not remove the comment.");
+    }
+  };
+
   const slideCount = items.length;
 
   return (
@@ -440,7 +521,7 @@ export default function Spark() {
           <Card className="w-full max-w-md p-5">
             <div className="mb-4 flex items-center justify-between">
               <h2 className="flex items-center gap-2 text-sm font-bold">
-                <Video className="h-4 w-4 text-accent" /> Add a video to the Spark
+                <Video className="h-4 w-4 text-accent" /> Add a clip to the Showcase
               </h2>
               <Button variant="ghost" size="icon" className="h-7 w-7 rounded-lg" onClick={() => setAdding(false)} aria-label="Close">
                 <X className="h-4 w-4" />
@@ -508,7 +589,7 @@ export default function Spark() {
                   </>
                 ) : (
                   <>
-                    <Send className="mr-2 h-4 w-4" /> Add to Spark
+                    <Send className="mr-2 h-4 w-4" /> Add to Showcase
                   </>
                 )}
               </Button>
@@ -542,7 +623,7 @@ export default function Spark() {
                 <Link to="/network/inbox" className="ml-1 text-accent underline" onClick={() => setSendItem(null)}>
                   your inbox
                 </Link>
-                , then their sparks can be sent straight to you two.
+                , then their clips can be sent straight to you two.
               </div>
             ) : (
               <div className="max-h-72 space-y-1 overflow-y-auto pr-1">
@@ -580,7 +661,7 @@ export default function Spark() {
       {loading ? (
         <div className="flex h-full items-center justify-center gap-3 text-muted-foreground">
           <Loader2 className="h-5 w-5 animate-spin text-accent" />
-          <span className="text-sm">Loading sparks…</span>
+          <span className="text-sm">Loading the showcase…</span>
         </div>
       ) : items.length === 0 ? (
         <div className="flex h-full snap-y snap-mandatory items-center justify-center overflow-y-scroll bg-black/90 px-4">
@@ -591,7 +672,7 @@ export default function Spark() {
               </div>
             </div>
             <h2 className="mb-2 text-xl font-bold text-white">
-              No sparks yet — <span className="gold-text">light the first one</span>
+              No clips yet — <span className="gold-text">light the first one</span>
             </h2>
             <p className="mx-auto max-w-sm text-sm text-muted-foreground">
               Add a demo video directly here, or post an invention with a video and it will play here for the whole network.
@@ -668,6 +749,15 @@ export default function Spark() {
                         }
                       }}
                     />
+                  ) : broken.has(item.key) ? (
+                    /* honest "cannot play" state instead of a pitch-black player */
+                    <div className="flex h-full w-full flex-col items-center justify-center gap-2 p-6 text-center">
+                      <Film className="h-8 w-8 text-white/40" />
+                      <p className="text-sm font-semibold text-white">This clip could not be played</p>
+                      <p className="max-w-[26ch] text-xs text-white/60">
+                        The upload arrived damaged. Remove it and upload the clip again — new uploads play fine.
+                      </p>
+                    </div>
                   ) : (
                     <video
                       ref={(el) => {
@@ -680,6 +770,9 @@ export default function Spark() {
                       loop
                       playsInline
                       preload={Math.abs(index - activeIndex) <= 1 ? "auto" : "metadata"}
+                      onError={() => {
+                        setBroken((prev) => new Set(prev).add(item.key));
+                      }}
                       onLoadedMetadata={(e) => {
                         const v = e.currentTarget;
                         if (v.videoWidth && v.videoHeight) {
@@ -699,59 +792,41 @@ export default function Spark() {
                   )}
 
                   {/* playback line — thin, silent, no pause button anywhere */}
-                  {!isPhoto && !ytMatch && (
+                  {!isPhoto && !ytMatch && !broken.has(item.key) && (
                     <div className="pointer-events-none absolute inset-x-0 bottom-0 z-[8] h-[3px] bg-white/10">
                       <div className="h-full bg-accent" style={{ width: `${playPct}%` }} />
                     </div>
                   )}
 
-                  {/* creator strip — who released this clip */}
-                  <div className="absolute left-3 top-3 z-10 flex max-w-[75%] items-center gap-2">
-                    <Link to={`/inventor/${item.author.userId}`} className="shrink-0" aria-label="Open the account">
-                      <Avatar className="h-8 w-8 border border-accent/50">
-                        {item.author.avatar && <AvatarImage src={item.author.avatar} alt={item.author.name} />}
-                        <AvatarFallback className="bg-primary/20 text-[11px] font-bold text-primary">
-                          {item.author.name.slice(0, 1).toUpperCase()}
-                        </AvatarFallback>
-                      </Avatar>
-                    </Link>
-                    <span className="min-w-0">
-                      <Link
-                        to={`/inventor/${item.author.userId}`}
-                        className="block truncate text-xs font-bold text-white drop-shadow"
-                      >
-                        {item.author.name}
-                      </Link>
-                      {item.author.handle && (
-                        <span className="block truncate text-[10px] text-white/60">@{item.author.handle}</span>
-                      )}
-                    </span>
-                    {!isMine && (
-                      <Button
-                        size="sm"
-                        variant={isFollowed ? "outline" : "default"}
-                        className={`h-6 shrink-0 rounded-lg px-2 text-[10px] ${isFollowed ? "border-white/30 bg-transparent text-white" : "bg-accent text-black"}`}
-                        onClick={() => onFollow(item.author.userId)}
-                      >
-                        {isFollowed ? <UserCheck className="mr-1 h-3 w-3" /> : <UserPlus className="mr-1 h-3 w-3" />}
-                        {isFollowed ? "Following" : "Follow"}
-                      </Button>
-                    )}
-                  </div>
-
-                  {/* the social rail */}
+                  {/* the social rail — like, comment, send, share, remove */}
                   <div className="absolute bottom-20 right-2 z-10 flex flex-col items-center gap-3 md:bottom-6">
                     <button
                       type="button"
                       onClick={() => onLike(item)}
                       className="flex flex-col items-center gap-0.5 text-white"
                       aria-pressed={isLiked}
-                      aria-label="Like this spark"
+                      aria-label="Like this clip"
                     >
                       <span className={`flex h-10 w-10 items-center justify-center rounded-full border backdrop-blur-sm transition-smooth ${isLiked ? "border-accent/60 bg-accent/20" : "border-white/20 bg-black/40"}`}>
                         <Heart className={`h-5 w-5 ${isLiked ? "fill-accent text-accent" : ""}`} />
                       </span>
                       {item.sparkId && <span className="text-[10px] font-bold drop-shadow">{likeCount > 0 ? likeCount : ""}</span>}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => openComments(item)}
+                      className="flex flex-col items-center gap-0.5 text-white"
+                      aria-label="Comment on this clip"
+                    >
+                      <span className="flex h-10 w-10 items-center justify-center rounded-full border border-white/20 bg-black/40 backdrop-blur-sm text-white transition-smooth hover:border-accent/60">
+                        <MessageCircle className="h-5 w-5" />
+                      </span>
+                      {item.sparkId && (
+                        <span className="text-[10px] font-bold drop-shadow">
+                          {(item.sparkId && commentCounts[item.sparkId]) || ""}
+                        </span>
+                      )}
                     </button>
 
                     <button
@@ -767,14 +842,61 @@ export default function Spark() {
                       type="button"
                       onClick={() => onShare(item)}
                       className="flex h-10 w-10 items-center justify-center rounded-full border border-white/20 bg-black/40 backdrop-blur-sm text-white transition-smooth hover:border-accent/60"
-                      aria-label="Share this spark"
+                      aria-label="Share this clip"
                     >
                       <Copy className="h-5 w-5" />
                     </button>
+
+                    {isMine && item.sparkId && (
+                      <button
+                        type="button"
+                        onClick={() => removeSpark(item.sparkId as string)}
+                        className="flex h-10 w-10 items-center justify-center rounded-full border border-white/20 bg-black/40 text-white/80 backdrop-blur-sm transition-smooth hover:border-destructive/60 hover:text-destructive"
+                        aria-label="Remove this clip"
+                      >
+                        <Trash2 className="h-5 w-5" />
+                      </button>
+                    )}
                   </div>
 
-                  {/* title block */}
-                  <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/40 to-transparent p-4 pr-16 pt-10">
+                  {/* creator row + title block — the account info lives at the
+                      BOTTOM with the title, the way short-video apps do it, so
+                      nothing covers the top of the picture */}
+                  <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/40 to-transparent p-4 pr-16 pt-12">
+                    <div className="mb-2 flex items-center gap-2">
+                      <Link to={`/inventor/${item.author.userId}`} className="shrink-0" aria-label="Open the account">
+                        <Avatar className="h-9 w-9 border border-accent/50">
+                          {item.author.avatar && <AvatarImage src={item.author.avatar} alt={item.author.name} />}
+                          <AvatarFallback className="bg-primary/20 text-[11px] font-bold text-primary">
+                            {item.author.name.slice(0, 1).toUpperCase()}
+                          </AvatarFallback>
+                        </Avatar>
+                      </Link>
+                      <span className="min-w-0">
+                        <Link
+                          to={`/inventor/${item.author.userId}`}
+                          className="block max-w-[40vw] truncate text-sm font-bold text-white drop-shadow md:max-w-[30vw]"
+                        >
+                          {item.author.name}
+                        </Link>
+                        {item.author.handle && (
+                          <span className="block max-w-[40vw] truncate text-[11px] text-white/60 md:max-w-[30vw]">
+                            @{item.author.handle}
+                          </span>
+                        )}
+                      </span>
+                      {!isMine && (
+                        <Button
+                          size="sm"
+                          variant={isFollowed ? "outline" : "default"}
+                          className={`h-6 shrink-0 rounded-lg px-2 text-[10px] ${isFollowed ? "border-white/30 bg-transparent text-white" : "bg-accent text-black"}`}
+                          onClick={() => onFollow(item.author.userId)}
+                        >
+                          {isFollowed ? <UserCheck className="mr-1 h-3 w-3" /> : <UserPlus className="mr-1 h-3 w-3" />}
+                          {isFollowed ? "Following" : "Follow"}
+                        </Button>
+                      )}
+                    </div>
                     <div>
                       <p className="gold-text text-[10px] font-bold uppercase tracking-[0.18em]">
                         {item.category}
@@ -784,7 +906,7 @@ export default function Spark() {
                       {item.to && (
                         <Link
                           to={item.to}
-                          className="pointer-events-auto mt-2 inline-flex items-center gap-1 rounded-lg border border-white/25 bg-black/50 px-2.5 py-1 text-[11px] font-semibold text-white backdrop-blur-sm transition-smooth hover:border-accent/60"
+                          className="mt-2 inline-flex items-center gap-1 rounded-lg border border-white/25 bg-black/50 px-2.5 py-1 text-[11px] font-semibold text-white backdrop-blur-sm transition-smooth hover:border-accent/60"
                         >
                           View the invention
                         </Link>
@@ -803,23 +925,108 @@ export default function Spark() {
                       {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
                     </button>
                   )}
-
-                  {isMine && item.sparkId && (
-                    <button
-                      type="button"
-                      onClick={() => removeSpark(item.sparkId as string)}
-                      className="absolute right-3 top-3 z-10 rounded-lg border border-white/20 bg-black/50 px-2.5 py-1 text-xs font-semibold text-white backdrop-blur-sm transition-smooth hover:bg-destructive"
-                    >
-                      Remove
-                    </button>
-                  )}
                 </div>
               </div>
             );
           })}
 
           {/* tap a photo and it opens alone, full-screen, in its own frame */}
-          {zoom && <Lightbox src={zoom} alt="Spark photo" onClose={() => setZoom(null)} />}
+          {zoom && <Lightbox src={zoom} alt="Showcase photo" onClose={() => setZoom(null)} />}
+        </div>
+      )}
+
+      {/* comments sheet — the clip's conversation, one panel over the reel */}
+      {commentsFor && (
+        <div
+          className="absolute inset-0 z-30 flex items-end justify-center bg-black/80 p-4 md:items-center"
+          onClick={() => setCommentsFor(null)}
+        >
+          <Card className="flex max-h-[70vh] w-full max-w-md flex-col p-4" onClick={(e) => e.stopPropagation()}>
+            <div className="mb-3 flex items-center justify-between">
+              <h2 className="text-sm font-bold">Comments</h2>
+              <Button variant="ghost" size="icon" className="h-7 w-7 rounded-lg" onClick={() => setCommentsFor(null)} aria-label="Close">
+                <X className="h-4 w-4" />
+              </Button>
+            </div>
+            <p className="mb-3 truncate text-xs text-muted-foreground">On “{commentsFor.title}”</p>
+
+            <div className="min-h-[120px] flex-1 space-y-3 overflow-y-auto pr-1">
+              {commentsLoading ? (
+                <div className="flex items-center justify-center gap-2 py-8 text-muted-foreground">
+                  <Loader2 className="h-4 w-4 animate-spin text-accent" /> <span className="text-xs">Loading comments…</span>
+                </div>
+              ) : comments.length === 0 ? (
+                <p className="py-8 text-center text-xs text-muted-foreground">
+                  No comments yet — say something about this clip.
+                </p>
+              ) : (
+                comments.map((c) => {
+                  const name = c.author?.display_name || c.author?.username || "Inventor";
+                  const canDelete = !!user && (c.user_id === user.id || isAdmin);
+                  return (
+                    <div key={c.id} className="flex items-start gap-2.5">
+                      <Link to={`/inventor/${c.user_id}`} onClick={() => setCommentsFor(null)} className="shrink-0">
+                        <Avatar className="h-8 w-8 border border-accent/30">
+                          {c.author?.avatar_url && <AvatarImage src={c.author.avatar_url} alt={name} />}
+                          <AvatarFallback className="bg-primary/10 text-[11px] font-bold text-primary">
+                            {name.slice(0, 1).toUpperCase()}
+                          </AvatarFallback>
+                        </Avatar>
+                      </Link>
+                      <span className="min-w-0 flex-1">
+                        <span className="flex items-center gap-2">
+                          <span className="truncate text-xs font-semibold">{name}</span>
+                          <span className="shrink-0 text-[10px] text-muted-foreground">{timeAgo(c.created_at)}</span>
+                        </span>
+                        <span className="mt-0.5 block whitespace-pre-wrap break-words text-sm">{c.body}</span>
+                      </span>
+                      {canDelete && (
+                        <button
+                          type="button"
+                          onClick={() => removeComment(c.id)}
+                          className="shrink-0 rounded-lg p-1.5 text-muted-foreground transition-smooth hover:bg-destructive/10 hover:text-destructive"
+                          aria-label="Remove this comment"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            {user ? (
+              <div className="mt-3 flex items-center gap-2 border-t border-border/40 pt-3">
+                <Input
+                  value={commentDraft}
+                  onChange={(e) => setCommentDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.shiftKey) {
+                      e.preventDefault();
+                      void submitComment();
+                    }
+                  }}
+                  placeholder="Add a comment…"
+                  maxLength={500}
+                  className="rounded-full border-border/60"
+                />
+                <Button
+                  size="icon"
+                  className="shrink-0 rounded-full bg-gradient-primary"
+                  onClick={() => void submitComment()}
+                  disabled={commentBusy || commentDraft.trim().length === 0}
+                  aria-label="Post the comment"
+                >
+                  {commentBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+                </Button>
+              </div>
+            ) : (
+              <p className="mt-3 border-t border-border/40 pt-3 text-center text-xs text-muted-foreground">
+                Sign in to join the conversation.
+              </p>
+            )}
+          </Card>
         </div>
       )}
     </div>
