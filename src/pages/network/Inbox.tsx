@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useAuth } from "@/hooks/useAuth";
+import { MessageBody } from "@/components/network/MessageBody";
 import {
   decideTechRequest, fetchChatMessages, fetchChatThreads, fetchTechRequests,
   sendChatMessage, fetchFriends, openDm, fetchDmMessages, sendDmMessage,
@@ -179,7 +180,7 @@ function ChatPanel({ thread, onBack }: { thread: ChatThread; onBack: () => void 
                       : "rounded-bl-sm border border-border/60 bg-secondary/60"
                   }`}
                 >
-                  <p className="whitespace-pre-wrap break-words">{m.body}</p>
+                  <p className="break-words text-sm"><MessageBody body={m.body} /></p>
                   <p className={`mt-1 text-[10px] ${m.mine ? "text-primary-foreground/70" : "text-muted-foreground"}`}>
                     {new Date(m.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
                   </p>
@@ -291,7 +292,7 @@ function DmPanel({ friend, threadId, onBack }: { friend: Friend; threadId: strin
                       : "rounded-bl-sm border border-border/60 bg-secondary/60"
                   }`}
                 >
-                  <p className="whitespace-pre-wrap break-words">{m.body}</p>
+                  <p className="break-words text-sm"><MessageBody body={m.body} /></p>
                   <p className={`mt-1 text-[10px] ${m.mine ? "text-primary-foreground/70" : "text-muted-foreground"}`}>
                     {new Date(m.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
                   </p>
@@ -540,7 +541,7 @@ export default function Inbox() {
                   >
                     <Avatar className="h-11 w-11 border border-accent/40">
                       {t.other_avatar && <AvatarImage src={t.other_avatar} alt={t.other_name} />}
-                      <AvatarFallback className="bg-primary/10 text-sm font-bold text-primary">
+                      <AvatarFallback className="bg-primary/10 text-xs font-bold text-primary">
                         {t.other_name.slice(0, 1).toUpperCase()}
                       </AvatarFallback>
                     </Avatar>

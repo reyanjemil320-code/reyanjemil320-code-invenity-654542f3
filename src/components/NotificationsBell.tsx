@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
-  Bell, Eye, Heart, MessageSquare, UserPlus, ShieldQuestion, Loader2,
+  Bell, Eye, Heart, MessageSquare, UserPlus, ShieldQuestion, Loader2, Film,
 } from "lucide-react";
 import {
   Popover, PopoverContent, PopoverTrigger,
@@ -15,7 +15,8 @@ const LABELS: Record<string, string> = {
   follow: "started following you",
   message: "sent you a message",
   post_like: "liked your post",
-  spark_like: "liked your spark",
+  spark_like: "liked your clip",
+  spark_comment: "commented on your clip",
   view: "viewed your invention",
   tech_request: "asked for the technical explanation",
 };
@@ -34,6 +35,8 @@ function href(n: NotificationItem): string {
       return "/network/feed";
     case "spark_like":
       return "/network/spark";
+    case "spark_comment":
+      return n.ref_id ? `/network/spark?i=${n.ref_id}` : "/network/spark";
     default:
       return "/network";
   }
@@ -48,6 +51,8 @@ function icon(n: NotificationItem) {
     case "post_like":
     case "spark_like":
       return <Heart className="h-3.5 w-3.5 text-destructive" />;
+    case "spark_comment":
+      return <Film className="h-3.5 w-3.5 text-accent" />;
     case "view":
       return <Eye className="h-3.5 w-3.5 text-accent" />;
     case "tech_request":
@@ -168,7 +173,7 @@ export function NotificationsBell() {
                     <span className="truncate font-semibold">{n.actor.name}</span>
                     <span className="truncate text-muted-foreground">{LABELS[n.type] ?? n.type}</span>
                   </span>
-                  {n.body && n.type === "message" && (
+                  {n.body && (n.type === "message" || n.type === "spark_comment") && (
                     <span className="mt-0.5 block truncate text-xs text-muted-foreground">{n.body}</span>
                   )}
                   <span className="mt-0.5 block text-[10px] text-muted-foreground">
