@@ -53,9 +53,9 @@ export function Navbar() {
   const navigate = useNavigate();
   const { user, isAdmin, signOut } = useAuth();
 
-  // The AI Brainstorm is admin-only — the link simply doesn't exist for
-  // everyone else (the page itself gates, and the endpoint 403s).
-  const visibleLinks = navLinks.filter((l) => l.path !== "/ai-brainstorm" || isAdmin);
+  // The AI Brainstorm is open to every signed-in inventor again — the link
+  // shows for everyone; guests hitting the page get the sign-in panel.
+  const visibleLinks = navLinks;
 
   // Auto-close mobile menu on route change
   useEffect(() => {

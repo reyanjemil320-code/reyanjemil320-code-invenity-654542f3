@@ -68,7 +68,7 @@
     --sidebar-background: 0 0% 100%;
     --sidebar-foreground: 228 40% 10%;
     --sidebar-primary: 220 90% 52%;
-    --sidebar-primary-foreground: 0 0% 100%;
+    --sidebar-primary-foreground: 228 35% 16%;
     --sidebar-accent: 220 25% 94%;
     --sidebar-accent-foreground: 228 35% 16%;
     --sidebar-border: 220 24% 88%;
@@ -129,8 +129,8 @@
     --sidebar-foreground: 213 38% 96%;
     --sidebar-primary: 217 94% 60%;
     --sidebar-primary-foreground: 226 60% 6%;
-    --sidebar-accent: 227 36% 12%;
-    --sidebar-accent-foreground: 213 32% 90%;
+    --sidebar-accent: 227 36% 8%;
+    --sidebar-accent-foreground: 213 38% 96%;
     --sidebar-border: 226 32% 15%;
     --sidebar-ring: 217 94% 60%;
   }
@@ -287,3 +287,77 @@
 
 /* Selection */
 ::selection { background: hsl(var(--accent) / 0.30); color: hsl(var(--foreground)); }
+
+/* ---------------------------------------------------------------------------
+   AI Brainstorm report — view-only protection for non-admin inventors.
+   The report can be read on screen, but not carried away: no selection,
+   no copy/cut, no context menu, it vanishes from prints, blurs whenever
+   the window loses focus (so task-switch screenshots catch only fog), a
+   PrintScreen press blurs it for a beat and overwrites the clipboard, and
+   a faint per-user watermark makes any camera shot traceable.
+   --------------------------------------------------------------------------- */
+.ai-protected { position: relative; }
+.ai-protected .ai-report-body { transition: filter 0.18s ease; }
+.ai-protected.ai-blurred .ai-report-body {
+  filter: blur(14px);
+  pointer-events: none;
+  user-select: none;
+}
+.ai-protected.ai-blurred .ai-shield-overlay { display: flex; }
+.ai-shield-overlay {
+  display: none;
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 8px;
+  text-align: center;
+  pointer-events: none;
+}
+.ai-shield-overlay .ai-shield-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border: 1px solid hsl(var(--accent) / 0.4);
+  background: hsl(var(--card) / 0.92);
+  border-radius: 999px;
+  padding: 10px 22px;
+  font-size: 13px;
+  font-weight: 600;
+  color: hsl(var(--foreground));
+  backdrop-filter: blur(6px);
+}
+.ai-watermark {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+}
+.ai-watermark span {
+  position: absolute;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  white-space: nowrap;
+  color: hsl(var(--foreground));
+  opacity: 0.075;
+  transform: rotate(-22deg);
+}
+@media print {
+  .ai-protected { display: none !important; }
+}
+.ai-print-note { display: none; }
+@media print {
+  .ai-print-note {
+    display: block;
+    padding: 24px;
+    border: 1px dashed hsl(var(--border));
+    border-radius: 12px;
+    font-size: 13px;
+    color: hsl(var(--muted-foreground));
+  }
+}

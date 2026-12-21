@@ -122,16 +122,13 @@ const journeySteps = [
 ];
 
 export default function Index() {
-  const { user, isAdmin } = useAuth();
+  const { user } = useAuth();
 
-  // The AI Brainstorm is admin-only. The deck keeps its four sentences for
-  // everyone — the feedback one simply points guests at The Network, where
-  // the community votes and comments live — and the gallery hides the AI
-  // card entirely for non-admins.
-  const deckItems = isAdmin
-    ? features
-    : features.map((f) => (f.to === "/ai-brainstorm" ? { ...f, to: "/network" } : f));
-  const galleryItems = isAdmin ? gallery : gallery.filter((g) => g.to !== "/ai-brainstorm");
+  // The AI Brainstorm is open to every signed-in inventor again — the deck
+  // and the gallery advertise it to everyone. Only the honest report about
+  // the model inside the brainstorm page stays controller-only.
+  const deckItems = features;
+  const galleryItems = gallery;
 
   const [stats, setStats] = useState({ inventors: 0, ideas: 0, collabs: 0 });
 
