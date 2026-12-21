@@ -1,5 +1,6 @@
 import { NavLink } from "react-router-dom";
 import { cn } from "@/lib/utils";
+import { useAuth } from "@/hooks/useAuth";
 
 /**
  * The Network nav bar - a compact, always-visible bar that navigates the
@@ -23,6 +24,9 @@ const siteSpaces = [
 ];
 
 export function NetworkNavBar() {
+  const { isAdmin } = useAuth();
+  // The AI Brainstorm is admin-only — hide the shortcut for everyone else.
+  const visibleSiteSpaces = siteSpaces.filter((s) => s.to !== "/ai-brainstorm" || isAdmin);
   return (
     <nav
       aria-label="Network navigation"
@@ -55,7 +59,7 @@ export function NetworkNavBar() {
         <span className="mr-1 hidden items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.18em] text-muted-foreground sm:inline-flex">
           Website
         </span>
-        {siteSpaces.map(({ to, label, end }) => (
+        {visibleSiteSpaces.map(({ to, label, end }) => (
           <NavLink
             key={to}
             to={to}

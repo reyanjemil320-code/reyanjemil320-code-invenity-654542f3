@@ -53,6 +53,10 @@ export function Navbar() {
   const navigate = useNavigate();
   const { user, isAdmin, signOut } = useAuth();
 
+  // The AI Brainstorm is admin-only — the link simply doesn't exist for
+  // everyone else (the page itself gates, and the endpoint 403s).
+  const visibleLinks = navLinks.filter((l) => l.path !== "/ai-brainstorm" || isAdmin);
+
   // Auto-close mobile menu on route change
   useEffect(() => {
     setMobileOpen(false);
@@ -86,7 +90,7 @@ export function Navbar() {
         <LogoConstellation />
 
         <nav className="hidden items-center gap-1 md:flex">
-          {!inNetwork && navLinks.map((link) => (
+          {!inNetwork && visibleLinks.map((link) => (
             <Link
               key={link.path}
               to={link.path}
@@ -171,7 +175,7 @@ export function Navbar() {
       {mobileOpen && !inNetwork && (
         <div className="border-t border-accent/15 bg-background/95 backdrop-blur-2xl md:hidden animate-fade-in">
           <nav className="flex flex-col gap-1 p-4">
-            {navLinks.map((link) => (
+            {visibleLinks.map((link) => (
               <Link
                 key={link.path}
                 to={link.path}
