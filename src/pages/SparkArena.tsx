@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Flame, Loader2, Trophy, Vote, Crown } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
@@ -94,8 +94,8 @@ export default function SparkArena() {
           <section className="animate-rise relative mb-8 overflow-hidden rounded-[2rem] border border-accent/20 bg-gradient-hero p-6 md:p-10">
             <div className="starfield pointer-events-none absolute inset-0 opacity-50" />
             <div className="pointer-events-none absolute -right-20 -top-20 h-64 w-64 rounded-full bg-accent/15 blur-3xl animate-blob" />
-            <Badge className="gold-text mb-4 rounded-full border border-accent/40 bg-accent/10 px-4 py-1">SPARK ARENA</Badge>
-            <h1 className="gradient-text text-4xl font-bold md:text-6xl">Let the community decide what sparks hardest.</h1>
+            <Badge className="gold-text mb-4 rounded-full border border-accent/40 bg-accent/10 px-4 py-1">INVENTION ARENA</Badge>
+            <h1 className="gradient-text text-4xl font-bold md:text-6xl">Let the community decide which idea rises.</h1>
             <p className="mt-4 max-w-3xl text-lg text-muted-foreground">
               Vote on invention matchups and watch the leaderboard reshape in real time as the strongest ideas rise.
             </p>

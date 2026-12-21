@@ -4,9 +4,9 @@ import { Trophy, Zap, ArrowUpRight, Swords } from "lucide-react";
 import { fetchInventions, fetchVotesTally, type Invention } from "@/lib/api";
 
 /**
- * SPARK ARENA LEADERBOARD - live from the arena's vote tally.
- * Every head-to-head battle in Spark Arena casts a vote; the ideas with
- * the most wins rise here. The board is static and calm: no entrance
+ * INVENTION ARENA LEADERBOARD - live from the arena's vote tally.
+ * Every head-to-head battle in the Invention Arena casts a vote; the ideas
+ * with the most wins rise here. The board is static and calm: no entrance
  * motion, no growing bars - the rows simply are, and the whole board
  * links straight into the arena.
  *
@@ -58,20 +58,20 @@ export default function Leaderboard() {
   const top = rows[0]?.score ?? 0;
 
   return (
-    <section className="relative px-4 py-14 md:px-6 md:py-20" aria-label="Spark Arena leaderboard">
+    <section className="relative px-4 py-14 md:px-6 md:py-20" aria-label="Invention Arena leaderboard">
       <div className="mx-auto max-w-5xl">
         <div
           className="mb-10 flex flex-col items-start justify-between gap-6 md:flex-row md:items-end"
         >
           <div>
             <div className="mb-3 inline-flex items-center gap-2 rounded-full border border-accent/40 bg-accent/10 px-4 py-1.5 text-xs font-semibold tracking-wide gold-text">
-              <Swords className="h-3.5 w-3.5" /> SPARK ARENA &mdash; LIVE STANDINGS
+              <Swords className="h-3.5 w-3.5" /> INVENTION ARENA &mdash; LIVE STANDINGS
             </div>
             <h2 className="text-2xl font-bold md:text-4xl">
               The strongest ideas, <span className="gold-text">voted by inventors</span>
             </h2>
             <p className="mt-3 max-w-xl text-lg text-muted-foreground">
-              Two ideas enter, one spark flies. Every arena battle moves this board in real time.
+              Two ideas enter, the community decides. Every arena battle moves this board in real time.
             </p>
           </div>
           <Link
@@ -90,7 +90,7 @@ export default function Leaderboard() {
             </div>
           ) : rows.length === 0 ? (
             <div className="px-8 py-14 text-center text-muted-foreground">
-              No battles yet &mdash; be the first spark.{" "}
+              No battles yet &mdash; cast the first vote.{" "}
               <Link to="/spark-arena" className="gold-text font-semibold">Open the arena</Link>
             </div>
           ) : (
@@ -104,7 +104,7 @@ export default function Leaderboard() {
                   >
                     <Link
                       to={`/inventions/${item.id}`}
-                      data-cursor={i === 0 ? "The reigning spark" : "See the idea"}
+                      data-cursor={i === 0 ? "The reigning idea" : "See the idea"}
                       className="group flex items-center gap-4 px-5 py-5 transition-smooth hover:bg-accent/5 md:gap-6 md:px-8"
                     >
                       <span
