@@ -1,10 +1,8 @@
 import { Link } from "react-router-dom";
 import { LogoConstellation } from "./LogoConstellation";
 import { Github, Twitter, Mail } from "lucide-react";
-import { useAuth } from "@/hooks/useAuth";
 
 export function Footer() {
-  const { isAdmin } = useAuth();
   return (
     <footer className="relative mt-auto border-t border-accent/15 bg-background">
       <div className="divider-gold" />
@@ -23,9 +21,9 @@ export function Footer() {
               <li><Link to="/browse" className="link-gold hover:text-accent">Browse Inventions</Link></li>
               <li><Link to="/network" className="link-gold hover:text-accent">The Network</Link></li>
               <li><Link to="/spark-arena" className="link-gold hover:text-accent">Spark Arena</Link></li>
-              {isAdmin && (
-                <li><Link to="/ai-brainstorm" className="link-gold hover:text-accent">AI Brainstorm</Link></li>
-              )}
+              {/* AI brainstorm is open to every signed-in inventor again —
+                  guests hitting the page get the sign-in panel. */}
+              <li><Link to="/ai-brainstorm" className="link-gold hover:text-accent">AI Brainstorm</Link></li>
             </ul>
           </div>
           <div>
