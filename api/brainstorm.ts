@@ -20,10 +20,10 @@
 // when the model call fails (reported to the admin only).
 // ---------------------------------------------------------------------------
 
-import { getDb } from "./_lib/db";
-import { getSessionUser } from "./_lib/auth";
-import { ensureTables } from "./_lib/tables";
-import { aiConfigured, aiConcept } from "./_lib/ai";
+import { getDb } from "./_lib/db.js";
+import { getSessionUser } from "./_lib/auth.js";
+import { ensureTables } from "./_lib/tables.js";
+import { aiConfigured, aiConcept } from "./_lib/ai.js";
 
 const CATEGORIES = new Set([
   "clean_energy", "biotech", "infrastructure", "consumer_goods",

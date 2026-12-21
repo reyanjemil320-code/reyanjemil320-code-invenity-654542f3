@@ -16,10 +16,10 @@
 // instead of claiming the Hugging Face router.
 // ---------------------------------------------------------------------------
 
-import { getDb } from "./_lib/db";
-import { getSessionUser } from "./_lib/auth";
-import { ensureTables } from "./_lib/tables";
-import { aiStatusPayload } from "./_lib/ai";
+import { getDb } from "./_lib/db.js";
+import { getSessionUser } from "./_lib/auth.js";
+import { ensureTables } from "./_lib/tables.js";
+import { aiStatusPayload } from "./_lib/ai.js";
 
 async function aiStatusHandler(req: Request): Promise<Response> {
   if (req.method !== "GET") {
