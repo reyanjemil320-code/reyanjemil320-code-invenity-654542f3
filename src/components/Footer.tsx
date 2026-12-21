@@ -20,7 +20,7 @@ export function Footer() {
             <ul className="space-y-2.5 text-sm text-muted-foreground">
               <li><Link to="/browse" className="link-gold hover:text-accent">Browse Inventions</Link></li>
               <li><Link to="/network" className="link-gold hover:text-accent">The Network</Link></li>
-              <li><Link to="/spark-arena" className="link-gold hover:text-accent">Spark Arena</Link></li>
+              <li><Link to="/spark-arena" className="link-gold hover:text-accent">Invention Arena</Link></li>
               {/* AI brainstorm is open to every signed-in inventor again —
                   guests hitting the page get the sign-in panel. */}
               <li><Link to="/ai-brainstorm" className="link-gold hover:text-accent">AI Brainstorm</Link></li>

@@ -1,11 +1,11 @@
 import { NavLink } from "react-router-dom";
-import { Home, Zap, Inbox, Compass, User } from "lucide-react";
+import { Home, Film, Inbox, Compass, User } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const items = [
   { to: "/network/feed", label: "Home", icon: Home },
   { to: "/network/explore", label: "Explore", icon: Compass },
-  { to: "/network/spark", label: "Spark", icon: Zap },
+  { to: "/network/spark", label: "Showcase", icon: Film },
   { to: "/network/inbox", label: "Inbox", icon: Inbox },
   { to: "/network/profile", label: "Profile", icon: User },
 ];

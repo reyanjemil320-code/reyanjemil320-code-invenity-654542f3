@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 const networkSpaces = [
   { to: "/network/feed", label: "Feed" },
   { to: "/network/explore", label: "Explore" },
-  { to: "/network/spark", label: "Spark" },
+  { to: "/network/spark", label: "Showcase" },
   { to: "/network/inbox", label: "Inbox" },
   { to: "/network/profile", label: "My profile" },
 ];

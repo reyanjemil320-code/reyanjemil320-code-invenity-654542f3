@@ -20,7 +20,7 @@ import { toast } from "sonner";
  * one (phones), clipboard fallback on desktop. */
 async function inviteFriends() {
   const url = "https://invenity.vercel.app/";
-  const text = "Join me on INVENITY — the network where inventors share ideas, sparks and real builds.";
+  const text = "Join me on INVENITY — the network where inventors share ideas, demos and real builds.";
   const nav: Navigator | undefined = typeof navigator !== "undefined" ? navigator : undefined;
   try {
     if (nav && "share" in nav) {
@@ -42,7 +42,7 @@ const navLinks = [
   { label: "Home", path: "/" },
   { label: "Browse", path: "/browse" },
   { label: "Network", path: "/network" },
-  { label: "Spark Arena", path: "/spark-arena" },
+  { label: "Invention Arena", path: "/spark-arena" },
   { label: "AI Brainstorm", path: "/ai-brainstorm" },
 ];
 

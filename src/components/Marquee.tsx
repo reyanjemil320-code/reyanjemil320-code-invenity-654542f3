@@ -6,7 +6,7 @@
  */
 
 const ROW_ONE = ["Join us", "Vote on ideas", "Collaborate", "Build the future"];
-const ROW_TWO = ["Inventor's club", "The Network", "Spark Arena", "AI Brainstorm"];
+const ROW_TWO = ["Inventor's club", "The Network", "Invention Arena", "AI Brainstorm"];
 
 function TickerRow({
   items,
