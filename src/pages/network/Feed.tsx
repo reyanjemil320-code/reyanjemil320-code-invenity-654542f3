@@ -46,7 +46,7 @@ function timeAgo(iso: string): string {
   return new Date(iso).toLocaleDateString();
 }
 
-/** The spark you tapped on the home page, staged here in The Network. */
+/** The showcase clip you tapped on the home page, staged here in The Network. */
 function HomeSpotlight() {
   const [params] = useSearchParams();
   const openId = params.get("open");
@@ -76,7 +76,7 @@ function HomeSpotlight() {
     return (
       <Card className="mb-6 flex items-center justify-center gap-3 p-8 text-muted-foreground">
         <Loader2 className="h-5 w-5 animate-spin text-accent" />
-        <span className="text-sm">Fetching the spark you tapped&hellip;</span>
+        <span className="text-sm">Fetching the clip you tapped&hellip;</span>
       </Card>
     );
   }
