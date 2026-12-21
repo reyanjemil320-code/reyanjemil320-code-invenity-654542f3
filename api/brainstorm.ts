@@ -1,19 +1,23 @@
 // ---------------------------------------------------------------------------
-// POST /api/brainstorm — the AI Brainstorm report. ADMIN ONLY.
+// POST /api/brainstorm — the AI Brainstorm report. OPEN TO EVERY SIGNED-IN
+// INVENTOR; the honest model-status report (engine/ai_error) is ADMIN ONLY.
 //
 // This is a dedicated function (not a route in api/[[...path]].ts) for two
 // reasons:
-//   1. Enforcement lives here, in its own deployable unit, next to the exact
-//      session check the other admin endpoints use. The page hides itself for
-//      non-admins; THIS file is the real lock — the browser can be bypassed,
-//      the API cannot.
+//   1. The role split is enforced here, in its own deployable unit: anonymous
+//      callers get 401, signed-in inventors get the concept WITHOUT the model
+//      plumbing (no engine/ai_error fields — a hand-rolled client cannot read
+//      the honest model report either), and only the admin response carries
+//      it. The page hides the panel for non-admins; THIS stripping is the
+//      real lock — the browser can be bypassed, the API cannot.
 //   2. Vercel routes a static path (api/brainstorm.ts) ahead of the dynamic
 //      catch-all — the same precedence /api/health.ts already relies on — so
 //      the 99KB catch-all never had to be rewritten for this change.
 //
 // The generation logic below is the ported brainstorm engine, unchanged:
 // template concept first, refined by a real model when HF_TOKEN is wired in,
-// with an honest ai_error when the model call fails.
+// with an honest ai_error when the model call fails (reported to the admin
+// only).
 // ---------------------------------------------------------------------------
 
 import { getDb } from "./_lib/db";
@@ -184,19 +188,15 @@ async function brainstormHandler(req: Request): Promise<Response> {
     return Response.json({ error: "Method not allowed" }, { status: 405 });
   }
   try {
-    // ADMIN-ONLY — the same two-line check every admin endpoint uses.
-    // Anonymous callers get 401; signed-in non-admins get a plain 403 with
-    // the honest reason (the page shows its own "Admins only" panel).
+    // OPEN to every signed-in inventor (401 for anonymous callers only).
+    // The honest model-status report (engine + ai_error) is the controller's
+    // privilege: non-admin responses omit those fields entirely, so the
+    // report about the model never leaves the server for regular users.
     const db = getDb();
     await ensureTables(db);
     const user = await getSessionUser(db, req);
     if (!user) return Response.json({ error: "Sign in first" }, { status: 401 });
-    if (!user.isAdmin) {
-      return Response.json(
-        { error: "Admins only — the AI Brainstorm is restricted to the site controller." },
-        { status: 403 },
-      );
-    }
+    const isAdmin = !!user.isAdmin;
 
     const body = await req.json().catch(() => null);
     const idea = strTrim(body?.idea);
@@ -271,7 +271,11 @@ async function brainstormHandler(req: Request): Promise<Response> {
       if (token) aiError = ai.error; // only report failures when a key is wired in
     }
 
-    return Response.json({ concept, engine, ai_error: aiError });
+    // Admins additionally receive the honest report about the model;
+    // regular inventors get the concept alone — no engine/ai_error fields
+    // in the payload at all.
+    if (isAdmin) return Response.json({ concept, engine, ai_error: aiError });
+    return Response.json({ concept });
   } catch (err) {
     const message = err instanceof Error ? err.message : "unknown error";
     return Response.json({ error: message }, { status: 500 });

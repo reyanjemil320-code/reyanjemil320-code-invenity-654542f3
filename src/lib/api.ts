@@ -713,17 +713,26 @@ export interface BrainstormConcept {
 
 export interface BrainstormResult {
   concept: BrainstormConcept;
-  engine: "ai" | "template";
-  // When the model was wired in but failed anyway, the server says why —
-  // the page must never claim a smart answer came from a dumb template.
-  ai_error?: string | null;
+  // The honest report about the model. The server discloses it to the admin
+  // only; for every other signed-in inventor the fields are absent from the
+  // payload entirely, and the client represents that as null. A null engine
+  // means "not disclosed", NOT "template".
+  engine: "ai" | "template" | null;
+  ai_error: string | null;
 }
 
 export async function brainstormIdea(idea: string): Promise<BrainstormResult> {
-  const res = await fetchJson<BrainstormResult>("/api/brainstorm", {
+  const res = await fetchJson<BrainstormResult & { engine?: "ai" | "template" }>("/api/brainstorm", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ idea }),
   });
-  return { concept: res.concept, engine: res.engine === "ai" ? "ai" : "template", ai_error: res.ai_error ?? null };
+  // Only the admin response carries engine/ai_error; anything else is
+  // treated as undisclosed and stays null on the client.
+  const disclosed = res.engine === "ai" || res.engine === "template";
+  return {
+    concept: res.concept,
+    engine: disclosed ? res.engine : null,
+    ai_error: disclosed ? (res.ai_error ?? null) : null,
+  };
 }
