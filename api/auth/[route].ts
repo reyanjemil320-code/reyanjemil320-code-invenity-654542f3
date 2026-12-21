@@ -15,6 +15,7 @@
 //   /api/auth/slides-get | /api/auth/slides-set
 //   /api/auth/admin-ban | /api/auth/admin-moderate | /api/auth/admin-extra
 //   /api/auth/spark-list | /api/auth/spark-create | /api/auth/spark-delete
+//   /api/auth/spark-comments | /api/auth/spark-comment | /api/auth/spark-comment-delete
 //   /api/auth/spark-recipients | /api/auth/spark-share
 //
 // The admin controller account is seeded by ensureTables(): a REAL member
@@ -860,7 +861,9 @@ async function handleSparkList(): Promise<Response> {
 
     const result = await db.execute(`
       SELECT s.id, s.user_id, s.video_url, s.title, s.caption, s.created_at,
-             p.display_name AS author_name, p.username AS author_username
+             p.display_name AS author_name, p.username AS author_username,
+             p.avatar_url AS author_avatar,
+             (SELECT COUNT(*) FROM spark_comments c WHERE c.spark_id = s.id) AS comment_count
       FROM spark_posts s
       LEFT JOIN profiles p ON p.user_id = s.user_id
       ORDER BY s.created_at DESC
@@ -876,9 +879,11 @@ async function handleSparkList(): Promise<Response> {
         title: String(row.title ?? ""),
         caption: row.caption ? String(row.caption) : null,
         created_at: String(row.created_at ?? ""),
+        comment_count: Number(row.comment_count ?? 0),
         author: {
           display_name: row.author_name ? String(row.author_name) : null,
           username: row.author_username ? String(row.author_username) : null,
+          avatar_url: row.author_avatar ? String(row.author_avatar) : null,
         },
       };
     });
@@ -972,6 +977,164 @@ async function handleSparkDelete(req: Request): Promise<Response> {
     }
 
     await db.execute({ sql: "DELETE FROM spark_posts WHERE id = ?", args: [id] });
+    return Response.json({ ok: true });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "unknown error";
+    return Response.json({ error: message }, { status: 500 });
+  }
+}
+
+/* -------- Clip comments: public read, signed-in write ---------------------- */
+/* Comments on reel clips. The list is public (the reel is public); posting
+   needs a session; the author or an admin can remove a comment. The clip's
+   owner gets a bell notification for every new comment. */
+function sparkCommentRow(row: Record<string, unknown>) {
+  return {
+    id: String(row.id),
+    spark_id: String(row.spark_id),
+    user_id: String(row.user_id),
+    body: String(row.body ?? ""),
+    created_at: String(row.created_at ?? ""),
+    author: {
+      display_name: row.author_name ? String(row.author_name) : null,
+      username: row.author_username ? String(row.author_username) : null,
+      avatar_url: row.author_avatar ? String(row.author_avatar) : null,
+    },
+  };
+}
+
+async function handleSparkComments(req: Request): Promise<Response> {
+  if (req.method !== "GET") {
+    return Response.json({ error: "Method not allowed" }, { status: 405 });
+  }
+  try {
+    const db = getDb();
+    await ensureTables(db);
+
+    const url = new URL(req.url);
+    const sparkId = (url.searchParams.get("spark_id") ?? "").trim();
+    if (!sparkId) return Response.json({ error: "Missing spark id" }, { status: 400 });
+
+    const result = await db.execute({
+      sql: `SELECT c.id, c.spark_id, c.user_id, c.body, c.created_at,
+                   p.display_name AS author_name, p.username AS author_username,
+                   p.avatar_url AS author_avatar
+            FROM spark_comments c
+            LEFT JOIN profiles p ON p.user_id = c.user_id
+            WHERE c.spark_id = ?
+            ORDER BY c.created_at DESC
+            LIMIT 200`,
+      args: [sparkId],
+    });
+
+    return Response.json({
+      comments: result.rows.map((r) => sparkCommentRow(r as Record<string, unknown>)),
+    });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "unknown error";
+    return Response.json({ error: message }, { status: 500 });
+  }
+}
+
+async function handleSparkCommentCreate(req: Request): Promise<Response> {
+  if (req.method !== "POST") {
+    return Response.json({ error: "Method not allowed" }, { status: 405 });
+  }
+  try {
+    const db = getDb();
+    await ensureTables(db);
+
+    const user = await getSessionUser(db, req);
+    if (!user) return Response.json({ error: "Sign in to comment" }, { status: 401 });
+
+    const payload = await req.json().catch(() => null);
+    const sparkId = typeof payload?.spark_id === "string" ? payload.spark_id : "";
+    const text = typeof payload?.body === "string" ? payload.body.trim() : "";
+    if (!sparkId) return Response.json({ error: "Missing spark id" }, { status: 400 });
+    if (text.length < 1 || text.length > 500) {
+      return Response.json({ error: "Comments are 1-500 characters" }, { status: 400 });
+    }
+
+    const spark = await db.execute({
+      sql: "SELECT id, user_id FROM spark_posts WHERE id = ? LIMIT 1",
+      args: [sparkId],
+    });
+    const sparkRow = spark.rows[0] as { id: string; user_id: string } | undefined;
+    if (!sparkRow) return Response.json({ error: "Spark not found" }, { status: 404 });
+
+    const inserted = await db.execute({
+      sql: "INSERT INTO spark_comments (spark_id, user_id, body) VALUES (?, ?, ?) RETURNING id, created_at",
+      args: [sparkId, user.id, text],
+    });
+    const row = inserted.rows[0] as { id: string; created_at: string };
+
+    // Bell notification for the clip's owner (best effort, never self).
+    if (sparkRow.user_id !== user.id) {
+      try {
+        await db.execute({
+          sql: "INSERT INTO notifications (user_id, actor_id, type, ref_id, body) VALUES (?, ?, 'spark_comment', ?, ?)",
+          args: [sparkRow.user_id, user.id, sparkId, text.slice(0, 140)],
+        });
+      } catch {
+        /* notifications are best-effort */
+      }
+    }
+
+    // Respond with the joined shape the UI renders.
+    const profile = await db.execute({
+      sql: "SELECT display_name, username, avatar_url FROM profiles WHERE user_id = ? LIMIT 1",
+      args: [user.id],
+    });
+    const p = (profile.rows[0] ?? {}) as Record<string, unknown>;
+    return Response.json(
+      {
+        comment: {
+          id: String(row.id),
+          spark_id: sparkId,
+          user_id: user.id,
+          body: text,
+          created_at: String(row.created_at),
+          author: {
+            display_name: p.display_name ? String(p.display_name) : null,
+            username: p.username ? String(p.username) : null,
+            avatar_url: p.avatar_url ? String(p.avatar_url) : null,
+          },
+        },
+      },
+      { status: 201 },
+    );
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "unknown error";
+    return Response.json({ error: message }, { status: 500 });
+  }
+}
+
+async function handleSparkCommentDelete(req: Request): Promise<Response> {
+  if (req.method !== "DELETE") {
+    return Response.json({ error: "Method not allowed" }, { status: 405 });
+  }
+  try {
+    const db = getDb();
+    await ensureTables(db);
+
+    const user = await getSessionUser(db, req);
+    if (!user) return Response.json({ error: "Sign in first" }, { status: 401 });
+
+    const url = new URL(req.url);
+    const id = url.searchParams.get("id");
+    if (!id) return Response.json({ error: "Missing comment id" }, { status: 400 });
+
+    const found = await db.execute({
+      sql: "SELECT user_id FROM spark_comments WHERE id = ? LIMIT 1",
+      args: [id],
+    });
+    const row = found.rows[0] as { user_id: string } | undefined;
+    if (!row) return Response.json({ error: "Comment not found" }, { status: 404 });
+    if (row.user_id !== user.id && !user.isAdmin) {
+      return Response.json({ error: "Only the author or an admin can remove this comment" }, { status: 403 });
+    }
+
+    await db.execute({ sql: "DELETE FROM spark_comments WHERE id = ?", args: [id] });
     return Response.json({ ok: true });
   } catch (err) {
     const message = err instanceof Error ? err.message : "unknown error";
@@ -1096,7 +1259,7 @@ async function handleSparkShare(req: Request): Promise<Response> {
 
     const origin = new URL(req.url).origin;
     const title = sparkRow.title ? String(sparkRow.title) : "a spark";
-    const message = `A spark for you: "${title}" — ${origin}/network/spark?i=${sparkId}`;
+    const message = `A showcase clip for you: "${title}" — ${origin}/network/spark?i=${sparkId}`;
 
     const inserted = await db.execute({
       sql: "INSERT INTO chat_messages (thread_id, sender_id, body) VALUES (?, ?, ?) RETURNING id, created_at",
@@ -1134,6 +1297,9 @@ const routes: Record<string, (req: Request) => Promise<Response>> = {
   "spark-list": handleSparkList,
   "spark-create": handleSparkCreate,
   "spark-delete": handleSparkDelete,
+  "spark-comments": handleSparkComments,
+  "spark-comment": handleSparkCommentCreate,
+  "spark-comment-delete": handleSparkCommentDelete,
   "spark-recipients": handleSparkRecipients,
   "spark-share": handleSparkShare,
 };
