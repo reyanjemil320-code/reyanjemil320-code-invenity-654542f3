@@ -16,7 +16,7 @@ import { useAuth } from "@/hooks/useAuth";
 // one card that fills the whole space; the sentences live inside it,
 // and an automatic cycle lights each one while the preview swaps.
 // Each sentence links to the space it describes. AI Brainstorm and
-// Spark Arena live in the sideways gallery below (they were duplicated
+// Invention Arena live in the sideways gallery below (they were duplicated
 // here before, which made the page feel like the same data twice).
 const features: DeckItem[] = [
   {
@@ -64,15 +64,15 @@ const gallery = [
     num: "01",
     icon: Network,
     title: "The Network",
-    desc: "A feed built for inventors. Follow sparks, comment on prototypes, and message collaborators directly.",
+    desc: "A feed built for inventors. Follow inventors, comment on prototypes, and message collaborators directly.",
     to: "/network",
     cursor: "Enter the network",
   },
   {
     num: "02",
     icon: Zap,
-    title: "Spark Arena",
-    desc: "Two ideas enter, one spark flies. Vote in live idea battles and climb the inventor leaderboard.",
+    title: "Invention Arena",
+    desc: "Two ideas enter, the community decides. Vote in live idea battles and climb the inventor leaderboard.",
     to: "/spark-arena",
     cursor: "Enter the arena",
   },
@@ -227,7 +227,7 @@ export default function Index() {
               Everything inventors need, <span className="gold-text">in one place</span>
             </>
           }
-          sub="From spark to prototype, Invenity gives you the tools and community to make it real."
+          sub="From idea to prototype, Invenity gives you the tools and community to make it real."
         />
       </section>
 
@@ -295,7 +295,7 @@ export default function Index() {
         </div>
       </section>
 
-      {/* ================= SPARK ARENA LEADERBOARD ================= */}
+      {/* ================= INVENTION ARENA LEADERBOARD ================= */}
       <Leaderboard />
 
       {/* ================= MOST LOVED FROM THE NETWORK ================= */}

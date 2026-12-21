@@ -100,7 +100,7 @@ export default function InventorProfile() {
     try {
       const res = await toggleFollow(userId as string);
       setFollowing(res.following);
-      toast.success(res.following ? "Following — their sparks land in your feed." : "Unfollowed.");
+      toast.success(res.following ? "Following — their clips land in your feed." : "Unfollowed.");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not update the follow.");
     } finally {
@@ -148,7 +148,7 @@ export default function InventorProfile() {
     { label: "Followers", value: counts.followers },
     { label: "Following", value: counts.following },
     { label: "Ideas", value: counts.inventions },
-    { label: "Sparks", value: counts.sparks },
+    { label: "Clips", value: counts.sparks },
     { label: "Posts", value: counts.posts },
   ];
 
@@ -245,7 +245,7 @@ export default function InventorProfile() {
             <section className="mt-10">
               <h2 className="mb-4 flex items-center gap-2 text-lg font-bold md:text-xl">
                 <Film className="h-5 w-5 text-accent" />
-                Their sparks
+                Their clips
                 <span className="text-sm font-normal text-muted-foreground">
                   {countLabel(sparks.length, "clip", "clips")}
                 </span>
