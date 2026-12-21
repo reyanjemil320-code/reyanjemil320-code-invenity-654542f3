@@ -728,7 +728,10 @@ export async function fetchMember(userId: string): Promise<MemberCard> {
 /* Whether a real model is wired into the brainstorm endpoint (HF key set in
    the environment). Never exposes the key — just the fact and the model. */
 export async function fetchAiStatus(): Promise<{ configured: boolean; provider: string; model: string }> {
-  return fetchJson("/api/ai-status");
+  // fetchAuth, not fetchJson: the auth lives in a Bearer token header, and
+  // fetchJson sends none — so this call went out anonymous and the server
+  // answered "Sign in first" to a signed-in admin.
+  return fetchAuth("/api/ai-status");
 }
 
 /* ---------- AI brainstorm ---------- */
@@ -758,7 +761,10 @@ export interface BrainstormResult {
 }
 
 export async function brainstormIdea(idea: string): Promise<BrainstormResult> {
-  const res = await fetchJson<BrainstormResult & { engine?: "ai" | "template" }>("/api/brainstorm", {
+  // fetchAuth, not fetchJson: same reason as fetchAiStatus — without the
+  // Authorization header the server sees an anonymous caller and returns
+  // 401 "Sign in first" even for a signed-in admin.
+  const res = await fetchAuth<BrainstormResult & { engine?: "ai" | "template" }>("/api/brainstorm", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ idea }),
