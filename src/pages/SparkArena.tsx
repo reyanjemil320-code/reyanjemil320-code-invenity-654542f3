@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { Flame, Loader2, Trophy, Vote, Crown } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
