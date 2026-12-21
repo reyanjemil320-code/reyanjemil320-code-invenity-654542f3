@@ -122,7 +122,17 @@ const journeySteps = [
 ];
 
 export default function Index() {
-  const { user } = useAuth();
+  const { user, isAdmin } = useAuth();
+
+  // The AI Brainstorm is admin-only. The deck keeps its four sentences for
+  // everyone — the feedback one simply points guests at The Network, where
+  // the community votes and comments live — and the gallery hides the AI
+  // card entirely for non-admins.
+  const deckItems = isAdmin
+    ? features
+    : features.map((f) => (f.to === "/ai-brainstorm" ? { ...f, to: "/network" } : f));
+  const galleryItems = isAdmin ? gallery : gallery.filter((g) => g.to !== "/ai-brainstorm");
+
   const [stats, setStats] = useState({ inventors: 0, ideas: 0, collabs: 0 });
 
   useEffect(() => {
@@ -214,7 +224,7 @@ export default function Index() {
       {/* ================= FEATURES - the reference-video deck ================= */}
       <section className="relative overflow-hidden py-8 md:py-12">
         <FeatureDeck
-          items={features}
+          items={deckItems}
           heading={
             <>
               Everything inventors need, <span className="gold-text">in one place</span>
@@ -227,7 +237,7 @@ export default function Index() {
       {/* ================= THE GALLERY ================= */}
       <section className="relative px-4 py-10 md:px-6">
         <div className="mx-auto grid max-w-7xl gap-6 sm:grid-cols-2 lg:grid-cols-3">
-          {gallery.map((g) => (
+          {galleryItems.map((g) => (
             <div
               key={g.num}
               className="relative overflow-hidden rounded-2xl border border-border/60 bg-card/80 p-6 elegant-shadow"
