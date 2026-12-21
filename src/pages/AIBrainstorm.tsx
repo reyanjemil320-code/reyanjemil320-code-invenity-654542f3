@@ -1,9 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import { useAuth } from "@/hooks/useAuth";
 import {
-  Brain, CheckCircle2, CircleDot, Copy, Lightbulb, Loader2, RotateCcw,
-  ArrowRight, Wrench,
+  Brain, CheckCircle2, CircleDot, Copy, Lightbulb, Loader2, Lock, PenLine,
+  RotateCcw, ArrowRight, ShieldCheck, Wrench,
 } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
@@ -12,8 +12,10 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { brainstormIdea, fetchAiStatus, type BrainstormConcept } from "@/lib/api";
 import { toast } from "sonner";
+import { cn } from "@/lib/utils";
 
 const examples = [
   "I want to invent a device that helps elderly people remember medications",
@@ -43,17 +45,54 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   );
 }
 
+/* Faint per-user, per-date watermark laid over the protected report. It
+ * stays sharp even while the report blurs, so any camera shot of the
+ * screen is traceable back to the account that opened it. */
+function AiWatermark({ owner }: { owner: string }) {
+  const stamp = `${owner} · ${new Date().toISOString().slice(0, 10)} · invenity`;
+  const cells = Array.from({ length: 36 }, (_, i) => i);
+  return (
+    <div className="ai-watermark" aria-hidden>
+      {cells.map((i) => {
+        const row = Math.floor(i / 6);
+        const col = i % 6;
+        return (
+          <span
+            key={i}
+            style={{ top: `${3 + row * 16}%`, left: `${-8 + col * 19 + (row % 2) * 9}%` }}
+          >
+            {stamp}
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
 export default function AIBrainstorm() {
   const navigate = useNavigate();
-  const { isAdmin, loading: authLoading } = useAuth();
+  const { user, isAdmin, loading: authLoading } = useAuth();
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [concept, setConcept] = useState<BrainstormConcept | null>(null);
-  const [engine, setEngine] = useState<"ai" | "template">("template");
+  // null = the server did not disclose the honest model report (non-admin).
+  // "ai" | "template" only ever arrive on the admin response.
+  const [engine, setEngine] = useState<"ai" | "template" | null>(null);
   const [aiError, setAiError] = useState<string | null>(null);
   const [aiStatus, setAiStatus] = useState<{ configured: boolean; provider: string; model: string } | null>(null);
+  // View-only shield state (non-admins): blur on focus loss / PrintScreen.
+  const [blurred, setBlurred] = useState(false);
+  const reportRef = useRef<HTMLDivElement | null>(null);
+  // "Post it as an idea" gate for non-admins: retype the concept in your
+  // own words before it becomes a draft.
+  const [retypeOpen, setRetypeOpen] = useState(false);
+  const [retypeText, setRetypeText] = useState("");
+  const [retypeError, setRetypeError] = useState<string | null>(null);
 
+  // Only the controller asks about the model wiring — the honest report
+  // about the model is admin-only, and the endpoint 403s everyone else.
   useEffect(() => {
+    if (!isAdmin) return;
     let cancelled = false;
     fetchAiStatus()
       .then((s) => {
@@ -65,13 +104,48 @@ export default function AIBrainstorm() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [isAdmin]);
 
-  // Admin-only gate: the AI Brainstorm report is the controller's tool.
-  // Deliberately placed AFTER every hook so React's hook order stays stable.
-  // While the session is being checked we show a quiet spinner (no flash of
-  // the denial), and anyone else gets a clean "admins only" panel — the
-  // endpoint itself 403s too, so this is convenience, not the enforcement.
+  // View-only shield for non-admin inventors. The report blurs whenever the
+  // window loses focus or the tab is hidden (so task-switch screenshots
+  // catch fog, not the concept), and a PrintScreen press blurs it for a
+  // beat while overwriting the clipboard with a notice. Applied to the DOM
+  // node so devtools can't switch it off from the page alone.
+  useEffect(() => {
+    if (isAdmin || !concept) return;
+    const root = reportRef.current;
+    if (!root) return;
+    const show = () => setBlurred(true);
+    const hide = () => setBlurred(false);
+    const onVis = () => (document.hidden ? show() : hide());
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "PrintScreen" || e.code === "PrintScreen") {
+        setBlurred(true);
+        try {
+          void navigator.clipboard.writeText(
+            "AI Brainstorm reports on Invenity are view-only — screenshots are not allowed.",
+          );
+        } catch {
+          /* clipboard may be blocked; the blur deterrent still fired */
+        }
+        window.setTimeout(() => setBlurred(false), 1400);
+      }
+    };
+    window.addEventListener("blur", show);
+    window.addEventListener("focus", hide);
+    document.addEventListener("visibilitychange", onVis);
+    window.addEventListener("keyup", onKey);
+    return () => {
+      window.removeEventListener("blur", show);
+      window.removeEventListener("focus", hide);
+      document.removeEventListener("visibilitychange", onVis);
+      window.removeEventListener("keyup", onKey);
+    };
+  }, [isAdmin, concept]);
+
+  // Open to every signed-in inventor (the endpoint 401s guests too, so this
+  // is convenience, not the enforcement). Only the honest report about the
+  // model — engine/ai_error, the wiring hints — stays controller-only.
   if (authLoading) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-background">
@@ -79,7 +153,7 @@ export default function AIBrainstorm() {
       </div>
     );
   }
-  if (!isAdmin) {
+  if (!user) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-background px-4">
         <div className="bg-gradient-mesh pointer-events-none absolute inset-0" />
@@ -87,14 +161,13 @@ export default function AIBrainstorm() {
           <div className="flex justify-center">
             <Logo showText={false} size="lg" />
           </div>
-          <h1 className="gradient-text mt-4 text-2xl font-bold">Admins only</h1>
+          <h1 className="gradient-text mt-4 text-2xl font-bold">Sign in to brainstorm</h1>
           <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
-            The AI Brainstorm is the site controller's workshop — it shapes raw ideas
-            into full concept reports and is not part of the public inventor experience.
-            Everything else stays open: browse inventions, post yours, and meet the network.
+            The AI Brainstorm turns a raw idea into a full concept report — problem,
+            solution, how it works, components, and your next steps. Sign in and shape yours.
           </p>
           <Button asChild className="mt-6 rounded-full bg-gradient-primary">
-            <Link to="/">Back to the home page</Link>
+            <Link to="/auth">Sign in</Link>
           </Button>
         </Card>
       </div>
@@ -121,10 +194,10 @@ export default function AIBrainstorm() {
     }
   };
 
-  /** Hand the whole concept to the post form: it prefills everything,
-   * the inventor only adds pictures/details, and the published idea
-n   * carries the "AI brainstormed" badge automatically. */
-  const postAsIdea = () => {
+  /** Admin handover: the whole concept prefills the post form directly,
+   * the controller only adds pictures/details, and the published idea
+   * carries the "AI brainstormed" badge automatically. */
+  const postAsIdeaAdmin = () => {
     if (!concept) return;
     const howItWorks = concept.how_it_works.map((s, i) => `${i + 1}. ${s}`).join("\n");
     const draft = {
@@ -156,6 +229,39 @@ n   * carries the "AI brainstormed" badge automatically. */
     };
     try {
       sessionStorage.setItem("invenity:brainstorm-draft", JSON.stringify(draft));
+      navigate("/post");
+    } catch {
+      toast.error("Could not hand the draft over — try again.");
+    }
+  };
+
+  /** Non-admin gate before posting: the report is view-only (no copy, no
+   * screenshot), so publishing asks the inventor to retype the concept in
+   * their own words. Their words become the description; the technical
+   * breakdown stays on this page. */
+  const openRetype = () => {
+    setRetypeText("");
+    setRetypeError(null);
+    setRetypeOpen(true);
+  };
+
+  const confirmRetype = () => {
+    if (!concept) return;
+    const words = retypeText.trim();
+    if (words.length < 30) {
+      setRetypeError("Retype the concept in your own words — at least 30 characters.");
+      return;
+    }
+    const draft = {
+      title: concept.headline.slice(0, 120),
+      description: words.slice(0, 3000),
+      category: concept.category,
+      technical_details: "",
+      ai_brainstormed: true,
+    };
+    try {
+      sessionStorage.setItem("invenity:brainstorm-draft", JSON.stringify(draft));
+      setRetypeOpen(false);
       navigate("/post");
     } catch {
       toast.error("Could not hand the draft over — try again.");
@@ -194,6 +300,13 @@ n   * carries the "AI brainstormed" badge automatically. */
     }
   };
 
+  // Non-admin guards: selection, clipboard and the context menu stay off
+  // over the report so the concept cannot be carried away from the page.
+  const guard = (e: React.SyntheticEvent) => {
+    if (!isAdmin) e.preventDefault();
+  };
+  const watermarkOwner = user.username || user.displayName || "invenity";
+
   return (
     <div className="flex min-h-screen flex-col bg-background">
       <Navbar />
@@ -208,7 +321,9 @@ n   * carries the "AI brainstormed" badge automatically. */
               <h2 className="gold-text font-semibold">AI Brainstorm</h2>
               <p className="text-xs text-muted-foreground">Your AI co-creator for invention ideas</p>
             </div>
-            {aiStatus && (
+            {/* Whether a real model is wired in is part of the honest report
+                about the model — controller eyes only. */}
+            {isAdmin && aiStatus && (
               <Badge
                 variant="outline"
                 className={aiStatus.configured
@@ -293,101 +408,192 @@ n   * carries the "AI brainstormed" badge automatically. */
           )}
 
           {concept && !loading && (
-            <Card className="glass-strong card-lift mt-10 overflow-hidden p-0">
-              <div className="border-b border-border/60 bg-gradient-hero p-6 md:p-8">
-                <div className="flex flex-wrap items-center gap-3">
-                  <Badge variant="outline" className="border-accent/40 text-accent">
-                    {CATEGORY_LABEL[concept.category] ?? concept.category}
-                  </Badge>
-                  <Badge variant="outline" className="border-border/60 text-muted-foreground">Brainstorm draft</Badge>
-                  <Badge
-                    variant="outline"
-                    className={engine === "ai" ? "border-accent/40 text-accent" : "border-border/60 text-muted-foreground"}
-                  >
-                    {engine === "ai" ? "AI engine" : "Built-in engine"}
-                  </Badge>
-                  <Badge variant="outline" className="border-accent/30 text-accent/80">
-                    Posts with the "AI brainstormed" badge
-                  </Badge>
-                </div>
-                <h2 className="gradient-text mt-3 text-2xl font-bold md:text-3xl">{concept.headline}</h2>
-                <p className="mt-3 leading-relaxed text-muted-foreground">{concept.pitch}</p>
+            <div
+              ref={reportRef}
+              className={cn(
+                "ai-protected relative mt-10",
+                !isAdmin && "select-none",
+                !isAdmin && blurred && "ai-blurred",
+              )}
+              onCopy={guard}
+              onCut={guard}
+              onContextMenu={guard}
+            >
+              <div className="ai-report-body">
+                <Card className="glass-strong card-lift overflow-hidden p-0">
+                  <div className="border-b border-border/60 bg-gradient-hero p-6 md:p-8">
+                    <div className="flex flex-wrap items-center gap-3">
+                      <Badge variant="outline" className="border-accent/40 text-accent">
+                        {CATEGORY_LABEL[concept.category] ?? concept.category}
+                      </Badge>
+                      <Badge variant="outline" className="border-border/60 text-muted-foreground">Brainstorm draft</Badge>
+                      {/* Which engine produced this is part of the honest
+                          report about the model — admin only. */}
+                      {engine && (
+                        <Badge
+                          variant="outline"
+                          className={engine === "ai" ? "border-accent/40 text-accent" : "border-border/60 text-muted-foreground"}
+                        >
+                          {engine === "ai" ? "AI engine" : "Built-in engine"}
+                        </Badge>
+                      )}
+                      <Badge variant="outline" className="border-accent/30 text-accent/80">
+                        Posts with the "AI brainstormed" badge
+                      </Badge>
+                    </div>
+                    <h2 className="gradient-text mt-3 text-2xl font-bold md:text-3xl">{concept.headline}</h2>
+                    <p className="mt-3 leading-relaxed text-muted-foreground">{concept.pitch}</p>
+                  </div>
+
+                  <div className="space-y-4 p-6 md:p-8">
+                    <Section title="The problem">
+                      <p className="leading-relaxed text-muted-foreground">{concept.problem}</p>
+                    </Section>
+                    <Section title="The solution">
+                      <p className="leading-relaxed text-muted-foreground">{concept.solution}</p>
+                    </Section>
+                    <Section title="How it works">
+                      <ol className="space-y-2">
+                        {concept.how_it_works.map((s, i) => (
+                          <li key={i} className="flex gap-2 text-sm leading-relaxed text-muted-foreground">
+                            <span className="gold-text font-bold">{i + 1}.</span> {s}
+                          </li>
+                        ))}
+                      </ol>
+                    </Section>
+                    <Section title="Key features">
+                      <ul className="space-y-2">
+                        {concept.key_features.map((s, i) => (
+                          <li key={i} className="flex gap-2 text-sm leading-relaxed text-muted-foreground">
+                            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-accent" /> {s}
+                          </li>
+                        ))}
+                      </ul>
+                    </Section>
+                    <Section title="Suggested components">
+                      <ul className="space-y-1.5">
+                        {concept.components.map((s, i) => (
+                          <li key={i} className="flex gap-2 text-sm text-muted-foreground">
+                            <Wrench className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent/70" /> {s}
+                          </li>
+                        ))}
+                      </ul>
+                    </Section>
+                    <Section title="Challenges to solve">
+                      <ul className="space-y-1.5">
+                        {concept.challenges.map((s, i) => (
+                          <li key={i} className="flex gap-2 text-sm leading-relaxed text-muted-foreground">
+                            <CircleDot className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" /> {s}
+                          </li>
+                        ))}
+                      </ul>
+                    </Section>
+                    <Section title="Your next steps">
+                      <ol className="space-y-2">
+                        {concept.next_steps.map((s, i) => (
+                          <li key={i} className="flex gap-2 text-sm leading-relaxed text-muted-foreground">
+                            <span className="gold-text font-bold">{i + 1}.</span> {s}
+                          </li>
+                        ))}
+                      </ol>
+                    </Section>
+
+                    <div className="flex flex-wrap gap-3 border-t border-border/40 pt-5">
+                      <Button
+                        onClick={isAdmin ? postAsIdeaAdmin : openRetype}
+                        className="btn-shine rounded-full bg-gradient-primary"
+                      >
+                        <Lightbulb className="mr-2 h-4 w-4" /> Post it as an idea
+                      </Button>
+                      {/* Carrying the text out of the page is the
+                          controller's privilege; inventors retype instead. */}
+                      {isAdmin && (
+                        <Button onClick={copy} variant="outline" className="rounded-full border-accent/40 hover:border-accent hover:text-accent">
+                          <Copy className="mr-2 h-4 w-4" /> Copy the concept
+                        </Button>
+                      )}
+                      <Button
+                        variant="outline"
+                        className="rounded-full"
+                        onClick={() => { setConcept(null); setInput(""); setAiError(null); setEngine(null); }}
+                      >
+                        <RotateCcw className="mr-2 h-4 w-4" /> Brainstorm another
+                      </Button>
+                    </div>
+                  </div>
+                </Card>
               </div>
 
-              <div className="space-y-4 p-6 md:p-8">
-                <Section title="The problem">
-                  <p className="leading-relaxed text-muted-foreground">{concept.problem}</p>
-                </Section>
-                <Section title="The solution">
-                  <p className="leading-relaxed text-muted-foreground">{concept.solution}</p>
-                </Section>
-                <Section title="How it works">
-                  <ol className="space-y-2">
-                    {concept.how_it_works.map((s, i) => (
-                      <li key={i} className="flex gap-2 text-sm leading-relaxed text-muted-foreground">
-                        <span className="gold-text font-bold">{i + 1}.</span> {s}
-                      </li>
-                    ))}
-                  </ol>
-                </Section>
-                <Section title="Key features">
-                  <ul className="space-y-2">
-                    {concept.key_features.map((s, i) => (
-                      <li key={i} className="flex gap-2 text-sm leading-relaxed text-muted-foreground">
-                        <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-accent" /> {s}
-                      </li>
-                    ))}
-                  </ul>
-                </Section>
-                <Section title="Suggested components">
-                  <ul className="space-y-1.5">
-                    {concept.components.map((s, i) => (
-                      <li key={i} className="flex gap-2 text-sm text-muted-foreground">
-                        <Wrench className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent/70" /> {s}
-                      </li>
-                    ))}
-                  </ul>
-                </Section>
-                <Section title="Challenges to solve">
-                  <ul className="space-y-1.5">
-                    {concept.challenges.map((s, i) => (
-                      <li key={i} className="flex gap-2 text-sm leading-relaxed text-muted-foreground">
-                        <CircleDot className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" /> {s}
-                      </li>
-                    ))}
-                  </ul>
-                </Section>
-                <Section title="Your next steps">
-                  <ol className="space-y-2">
-                    {concept.next_steps.map((s, i) => (
-                      <li key={i} className="flex gap-2 text-sm leading-relaxed text-muted-foreground">
-                        <span className="gold-text font-bold">{i + 1}.</span> {s}
-                      </li>
-                    ))}
-                  </ol>
-                </Section>
-
-                <div className="flex flex-wrap gap-3 border-t border-border/40 pt-5">
-                  <Button onClick={postAsIdea} className="btn-shine rounded-full bg-gradient-primary">
-                    <Lightbulb className="mr-2 h-4 w-4" /> Post it as an idea
-                  </Button>
-                  <Button onClick={copy} variant="outline" className="rounded-full border-accent/40 hover:border-accent hover:text-accent">
-                    <Copy className="mr-2 h-4 w-4" /> Copy the concept
-                  </Button>
-                  <Button
-                    variant="outline"
-                    className="rounded-full"
-                    onClick={() => { setConcept(null); setInput(""); setAiError(null); }}
-                  >
-                    <RotateCcw className="mr-2 h-4 w-4" /> Brainstorm another
-                  </Button>
+              {/* View-only chrome for non-admins: watermark + shield note.
+                  Both sit outside the blurred body, so even a task-switch
+                  screenshot shows whose report this is. */}
+              {!isAdmin && <AiWatermark owner={watermarkOwner} />}
+              {!isAdmin && (
+                <div className="ai-shield-overlay">
+                  <div className="ai-shield-card">
+                    <ShieldCheck className="text-accent h-4 w-4" />
+                    View-only report — click back into the window to continue
+                  </div>
                 </div>
-              </div>
-            </Card>
+              )}
+              {!isAdmin && (
+                <p className="ai-print-note">
+                  The AI Brainstorm report is view-only and can't be printed, copied or screenshotted.
+                </p>
+              )}
+            </div>
           )}
         </div>
       </main>
       <Footer />
+
+      {/* Non-admin "post it as an idea" gate: the report can't be copied or
+          screenshotted, so publishing asks for the concept in the
+          inventor's own words. */}
+      {retypeOpen && concept && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 p-4 backdrop-blur-sm"
+          onClick={() => setRetypeOpen(false)}
+        >
+          <Card
+            className="glass-strong elegant-shadow relative w-full max-w-lg border-accent/30 p-6"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-1 flex items-center gap-2">
+              <PenLine className="text-accent h-5 w-5" />
+              <h3 className="gradient-text text-xl font-bold">Make it yours</h3>
+            </div>
+            <p className="mb-4 text-sm leading-relaxed text-muted-foreground">
+              The brainstorm report is view-only — no copying, no screenshots. To post it as an
+              idea, retype it in your own words below. Your words, your invention.
+            </p>
+            <Textarea
+              value={retypeText}
+              onChange={(e) => { setRetypeText(e.target.value); setRetypeError(null); }}
+              onPaste={(e) => e.preventDefault()}
+              placeholder="Retype the pitch, the problem and the solution in your own words…"
+              rows={7}
+              maxLength={3000}
+              autoFocus
+            />
+            <div className="mt-1 flex items-center justify-between text-xs text-muted-foreground">
+              <span>Paste is disabled here — your own words only.</span>
+              <span>{retypeText.trim().length}/3000 — minimum 30</span>
+            </div>
+            {retypeError && (
+              <p className="mt-2 text-xs font-medium text-destructive">{retypeError}</p>
+            )}
+            <div className="mt-5 flex justify-end gap-3">
+              <Button variant="outline" className="rounded-full" onClick={() => setRetypeOpen(false)}>
+                Cancel
+              </Button>
+              <Button onClick={confirmRetype} className="btn-shine rounded-full bg-gradient-primary">
+                <Lock className="mr-2 h-4 w-4" /> Post my words
+              </Button>
+            </div>
+          </Card>
+        </div>
+      )}
     </div>
   );
 }

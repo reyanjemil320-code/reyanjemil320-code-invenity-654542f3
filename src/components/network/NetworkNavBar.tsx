@@ -1,6 +1,5 @@
 import { NavLink } from "react-router-dom";
 import { cn } from "@/lib/utils";
-import { useAuth } from "@/hooks/useAuth";
 
 /**
  * The Network nav bar - a compact, always-visible bar that navigates the
@@ -24,9 +23,9 @@ const siteSpaces = [
 ];
 
 export function NetworkNavBar() {
-  const { isAdmin } = useAuth();
-  // The AI Brainstorm is admin-only — hide the shortcut for everyone else.
-  const visibleSiteSpaces = siteSpaces.filter((s) => s.to !== "/ai-brainstorm" || isAdmin);
+  // AI brainstorm is open to every signed-in inventor again — the shortcut
+  // shows for everyone; guests hitting the page get the sign-in panel.
+  const visibleSiteSpaces = siteSpaces;
   return (
     <nav
       aria-label="Network navigation"
