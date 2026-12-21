@@ -8,7 +8,7 @@ import {
 
 /**
  * MOST LOVED FROM THE NETWORK - the vertical media rail.
- * Exactly what the owner asked for: ONE spark and TWO feed posts — the
+ * Exactly what the owner asked for: ONE showcase clip and TWO feed posts — the
  * most-loved of each (likes decide). Videos autoplay muted while on
  * screen and pause the moment they leave (max three clips, metadata
  * preload, zero loops off-screen). Photos tap open bigger via the network.
@@ -85,7 +85,7 @@ function TrendCardView({ card }: { card: TrendCard }) {
 
         {/* kind badge + sound flip */}
         <span className="gold-text absolute left-3 top-3 z-10 rounded-full border border-accent/40 bg-black/55 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider backdrop-blur-md">
-          {card.kind === "spark" ? "Spark" : "Feed"}
+          {card.kind === "spark" ? "Showcase" : "Feed"}
         </span>
         {card.isVideo && (
           <button
@@ -106,7 +106,7 @@ function TrendCardView({ card }: { card: TrendCard }) {
         {/* whole-card tap = the network space where this lives */}
         <Link
           to={to}
-          data-cursor={card.kind === "spark" ? "Watch the sparks" : "See the feed"}
+          data-cursor={card.kind === "spark" ? "Watch the showcase" : "See the feed"}
           className="absolute inset-0 z-[5]"
           aria-label={`${card.title} - open ${card.kind}`}
         />
@@ -191,8 +191,8 @@ export default function TrendingNow() {
             id: s.id,
             media: s.video_url,
             isVideo: !s.video_url.startsWith("data:image/") && !/\.(jpe?g|png|gif|webp|avif)(\?|#|$)/i.test(s.video_url),
-            title: s.title || "A spark from the arena",
-            subtitle: s.caption ?? "Spark Arena",
+            title: s.title || "A clip from the showcase",
+            subtitle: s.caption ?? "Showcase",
             authorId: s.user_id,
             author: { name: s.author.display_name || s.author.username || "Inventor", avatar: s.author.avatar_url ?? null },
             score: scoreOf(s.id),
@@ -213,7 +213,7 @@ export default function TrendingNow() {
             score: scoreOf(p.id),
           }));
 
-        // the promised mix: one spark + two feed (fill from the other side when one is empty)
+        // the promised mix: one showcase clip + two feed (fill from the other side when one is empty)
         let mix: TrendCard[] = [...topSparks, ...topFeed];
         if (topSparks.length === 0 && topFeed.length < 3) {
           const moreFeed = posts
@@ -259,7 +259,7 @@ export default function TrendingNow() {
           className="mb-8 flex flex-col items-start justify-between gap-5 md:flex-row md:items-center"
         >
           <p className="max-w-xl text-lg text-muted-foreground">
-            One spark and two feed posts the community can&rsquo;t stop loving. Tap one to step into The
+            One showcase clip and two feed posts the community can&rsquo;t stop loving. Tap one to step into The
             Network, or meet its maker on their account.
           </p>
           <Link
@@ -272,10 +272,10 @@ export default function TrendingNow() {
         </div>
 
         {!loaded ? (
-          <div className="flex h-56 items-center text-muted-foreground">Loading the sparks&hellip;</div>
+          <div className="flex h-56 items-center text-muted-foreground">Loading the showcase&hellip;</div>
         ) : cards.length === 0 ? (
           <div className="rounded-3xl border border-border/60 bg-card/60 px-8 py-14 text-center text-muted-foreground elegant-shadow">
-            The rail is warming up &mdash; post a spark or a feed post and it lands here. {" "}
+            The rail is warming up &mdash; post a clip or a feed post and it lands here. {" "}
             <Link to="/network" className="gold-text font-semibold">Open The Network</Link>
           </div>
         ) : (
