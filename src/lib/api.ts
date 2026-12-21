@@ -483,6 +483,7 @@ export interface SparkPost {
   title: string;
   caption: string | null;
   created_at: string;
+  comment_count?: number;
   author: { display_name: string | null; username: string | null; avatar_url?: string | null };
 }
 
@@ -505,6 +506,37 @@ export async function createSparkPost(input: {
 
 export async function deleteSparkPost(id: string): Promise<void> {
   await fetchAuth(`/api/auth/spark-delete?id=${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+
+/* ---------- Comments on reel clips (spark_comments) ---------- */
+
+export interface SparkComment {
+  id: string;
+  spark_id: string;
+  user_id: string;
+  body: string;
+  created_at: string;
+  author: { display_name: string | null; username: string | null; avatar_url: string | null };
+}
+
+export async function fetchSparkComments(sparkId: string): Promise<SparkComment[]> {
+  const res = await fetchJson<{ comments: SparkComment[] }>(
+    `/api/auth/spark-comments?spark_id=${encodeURIComponent(sparkId)}`,
+  );
+  return res.comments ?? [];
+}
+
+export async function addSparkComment(sparkId: string, body: string): Promise<SparkComment> {
+  const res = await fetchAuth<{ comment: SparkComment }>("/api/auth/spark-comment", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ spark_id: sparkId, body }),
+  });
+  return res.comment;
+}
+
+export async function deleteSparkComment(id: string): Promise<void> {
+  await fetchAuth(`/api/auth/spark-comment-delete?id=${encodeURIComponent(id)}`, { method: "DELETE" });
 }
 
 /* Send a spark to an Invenity member: the recipients are exactly the people
@@ -636,10 +668,14 @@ export async function uploadMediaChunked(
   const CHUNK_BYTES = 2_400_000; // raw bytes per piece
   const chunkCount = Math.max(1, Math.ceil(file.size / CHUNK_BYTES));
 
+  // The server used to re-derive the piece size as ceil(size/chunks), which
+  // disagreed with this fixed 2.4MB slicing for almost every multi-chunk
+  // upload — the reassembled clip was misaligned and came back garbled or
+  // black. Sending the plan along makes both sides agree.
   const begin = await fetchAuth<{ id: string }>("/api/media-begin", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ mime: file.type, size: file.size, chunks: chunkCount }),
+    body: JSON.stringify({ mime: file.type, size: file.size, chunks: chunkCount, chunk_bytes: CHUNK_BYTES }),
   });
 
   const buf = new Uint8Array(await file.arrayBuffer());
