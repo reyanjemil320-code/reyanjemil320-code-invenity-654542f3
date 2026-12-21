@@ -10,21 +10,16 @@
 // model, so this endpoint now demands a session: 401 anonymous, 403 signed-in
 // non-admin. The brainstorm page only asks for it when an admin is signed in,
 // and hides the model chip for everyone else.
+//
+// The provider/model report now comes from the shared api/_lib/ai.ts, so a
+// Gemini key (AIza…) wired into the env reports "google-gemini" honestly
+// instead of claiming the Hugging Face router.
 // ---------------------------------------------------------------------------
 
 import { getDb } from "./_lib/db";
 import { getSessionUser } from "./_lib/auth";
 import { ensureTables } from "./_lib/tables";
-
-function strTrim(v: unknown): string {
-  return typeof v === "string" ? v.trim() : "";
-}
-
-function aiConfigured(): { token: string | null; model: string } {
-  const token = process.env.HF_TOKEN || process.env.HUGGINGFACE_API_KEY || process.env.AI_API_KEY || null;
-  const model = strTrim(process.env.AI_MODEL ?? "") || "meta-llama/Llama-3.3-70B-Instruct";
-  return { token, model };
-}
+import { aiStatusPayload } from "./_lib/ai";
 
 async function aiStatusHandler(req: Request): Promise<Response> {
   if (req.method !== "GET") {
@@ -41,12 +36,7 @@ async function aiStatusHandler(req: Request): Promise<Response> {
         { status: 403 },
       );
     }
-    const { token, model } = aiConfigured();
-    return Response.json({
-      configured: !!token,
-      provider: "huggingface-router",
-      model,
-    });
+    return Response.json(aiStatusPayload());
   } catch (err) {
     const message = err instanceof Error ? err.message : "unknown error";
     return Response.json({ error: message }, { status: 500 });

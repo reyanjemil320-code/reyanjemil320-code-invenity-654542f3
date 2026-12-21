@@ -15,14 +15,15 @@
 //      the 99KB catch-all never had to be rewritten for this change.
 //
 // The generation logic below is the ported brainstorm engine, unchanged:
-// template concept first, refined by a real model when HF_TOKEN is wired in,
-// with an honest ai_error when the model call fails (reported to the admin
-// only).
+// template concept first, refined by a real model when a key is wired in
+// (Gemini or Hugging Face — see api/_lib/ai.ts), with an honest ai_error
+// when the model call fails (reported to the admin only).
 // ---------------------------------------------------------------------------
 
 import { getDb } from "./_lib/db";
 import { getSessionUser } from "./_lib/auth";
 import { ensureTables } from "./_lib/tables";
+import { aiConfigured, aiConcept } from "./_lib/ai";
 
 const CATEGORIES = new Set([
   "clean_energy", "biotech", "infrastructure", "consumer_goods",
@@ -80,108 +81,11 @@ function cap(s: string): string {
 }
 
 /* -------- AI: status + the real-model hookup ------------------------------ */
-/* One key wired in Vercel (HF_TOKEN / HUGGINGFACE_API_KEY / AI_API_KEY)
- * switches the brainstorm to a real model. Never exposed to the browser. */
-function aiConfigured(): { token: string | null; model: string } {
-  const token = process.env.HF_TOKEN || process.env.HUGGINGFACE_API_KEY || process.env.AI_API_KEY || null;
-  // A 70B-class model produces genuinely useful engineering concepts; the
-  // old 8B default answered in vague generalities ("it's stupid").
-  const model = strTrim(process.env.AI_MODEL ?? "") || "meta-llama/Llama-3.3-70B-Instruct";
-  return { token, model };
-}
-
-/* Ask the model for a strict JSON concept. Returns a result object that says
- * WHY it failed when it fails — the page must be able to tell the admin
- * the model call went wrong instead of silently serving the template. */
-async function aiConcept(idea: string): Promise<{ ok: true; data: Record<string, unknown> } | { ok: false; error: string }> {
-  const { token, model } = aiConfigured();
-  if (!token) return { ok: false, error: "no-key" };
-
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 20_000);
-  try {
-    const system = [
-      "You are a product-engineering brainstorm assistant for an inventor community.",
-      "Answer with ONE JSON object, no prose, no code fences, with exactly these keys:",
-      "headline (short title), category (one of: clean_energy, biotech, infrastructure, consumer_goods, agriculture, health_tech, ai_software, transportation, other),",
-      "pitch (2 sentences), problem (2 sentences), solution (2 sentences),",
-      "how_it_works (array of 4 strings, each one step), key_features (array of 5 short strings),",
-      "components (array of 5 hardware/software parts), challenges (array of 3 strings),",
-      "next_steps (array of 4 strings), questions (array of 3 strings for the inventor).",
-      "Base every answer on the inventor's idea text.",
-    ].join(" ");
-
-    const res = await fetch("https://router.huggingface.co/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        "Content-Type": "application/json",
-      },
-      signal: controller.signal,
-      body: JSON.stringify({
-        model,
-        messages: [
-          { role: "system", content: system },
-          {
-            role: "user",
-            // the variation stamp forces genuinely different output every tap
-            // instead of the same concept with a new title
-            content: `[variation ${Date.now()}-${Math.floor(Math.random() * 1e6)}] ${idea.slice(0, 600)}`,
-          },
-        ],
-        max_tokens: 1400,
-        temperature: 0.9,
-        top_p: 0.95,
-      }),
-    });
-    if (!res.ok) {
-      let detail = `model HTTP ${res.status}`;
-      try {
-        const errJson = (await res.json()) as { error?: { message?: string } | string };
-        const m = typeof errJson.error === "string" ? errJson.error : errJson.error?.message;
-        if (m) detail = m.slice(0, 160);
-      } catch {
-        /* keep the HTTP-code reason */
-      }
-      return { ok: false, error: detail };
-    }
-    const data = (await res.json()) as { choices?: { message?: { content?: string } }[] };
-    const text = data.choices?.[0]?.message?.content ?? "";
-    const cleaned = text.replace(/```[a-z]*\n?/gi, "").trim();
-    const start = cleaned.indexOf("{");
-    const end = cleaned.lastIndexOf("}");
-    if (start < 0 || end <= start) return { ok: false, error: "model answer had no JSON object" };
-    const parsed = JSON.parse(cleaned.slice(start, end + 1)) as Record<string, unknown>;
-    const empty = (what: string) => ({ ok: false as const, error: `model left ${what} empty or malformed` });
-
-    // accept only well-formed fields; anything else falls back to template
-    const stringOk = (v: unknown, max: number) => typeof v === "string" && v.trim().length > 0 && v.length <= max;
-    const listOk = (v: unknown, min: number, max: number) =>
-      Array.isArray(v) && v.length >= min && v.length <= max && v.every((x) => typeof x === "string" && x.trim());
-
-    const checked: Record<string, unknown> = {};
-    if (stringOk(parsed.headline, 120)) checked.headline = parsed.headline;
-    if (stringOk(parsed.pitch, 600)) checked.pitch = parsed.pitch;
-    if (stringOk(parsed.problem, 800)) checked.problem = parsed.problem;
-    if (stringOk(parsed.solution, 800)) checked.solution = parsed.solution;
-    if (typeof parsed.category === "string" && CATEGORIES.has(parsed.category)) checked.category = parsed.category;
-    if (listOk(parsed.how_it_works, 2, 8)) checked.how_it_works = parsed.how_it_works;
-    if (listOk(parsed.key_features, 2, 10)) checked.key_features = parsed.key_features;
-    if (listOk(parsed.components, 2, 10)) checked.components = parsed.components;
-    if (listOk(parsed.challenges, 1, 8)) checked.challenges = parsed.challenges;
-    if (listOk(parsed.next_steps, 2, 8)) checked.next_steps = parsed.next_steps;
-    if (listOk(parsed.questions, 1, 8)) checked.questions = parsed.questions;
-
-    // only trust the model when it produced the essentials
-    if (!("headline" in checked) || !("pitch" in checked) || !("problem" in checked)) return empty("the essentials");
-    return { ok: true, data: checked };
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : "unknown error";
-    return { ok: false, error: /aborted|abort/i.test(msg) ? "model timed out after 20s" : msg.slice(0, 160) };
-  } finally {
-    clearTimeout(timer);
-  }
-}
+/* One key wired in Vercel (GEMINI_API_KEY / GOOGLE_API_KEY / HF_TOKEN /
+ * HUGGINGFACE_API_KEY / AI_API_KEY) switches the brainstorm to a real model —
+ * Gemini keys (AIza…) talk to generativelanguage.googleapis.com, everything
+ * else goes through the Hugging Face router. Never exposed to the browser.
+ * The shared implementation lives in api/_lib/ai.ts. */
 
 async function brainstormHandler(req: Request): Promise<Response> {
   if (req.method !== "POST") {
@@ -267,8 +171,8 @@ async function brainstormHandler(req: Request): Promise<Response> {
       }
       engine = "ai";
     } else {
-      const { token } = aiConfigured();
-      if (token) aiError = ai.error; // only report failures when a key is wired in
+      const { key } = aiConfigured();
+      if (key) aiError = ai.error; // only report failures when a key is wired in
     }
 
     // Admins additionally receive the honest report about the model;
