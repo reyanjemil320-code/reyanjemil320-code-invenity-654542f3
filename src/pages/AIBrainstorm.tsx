@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import { useAuth } from "@/hooks/useAuth";
 import {
-  Brain, CheckCircle2, CircleDot, Copy, Lightbulb, Loader2, Lock, MessageSquare,
-  PenLine, RotateCcw, ArrowRight, Send, ShieldCheck, Wrench,
+  ArrowRight, Banknote, Brain, Building2, CheckCircle2, CircleDot, Copy, Globe,
+  Lightbulb, Loader2, Lock, MessageSquare, PenLine, Plus, RotateCcw, Rocket,
+  Send, ShieldCheck, Trash2, Wrench,
 } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
@@ -38,6 +39,112 @@ const CATEGORY_LABEL: Record<string, string> = {
   transportation: "Transportation",
   other: "Other",
 };
+
+/* One chat session in the side panel. The conversation lives ONLY here in
+ * the page and in this browser's localStorage (the chat endpoint is
+ * stateless by design — every turn ships the whole local history to the
+ * server). The concept report rides along inside the session, so reopening
+ * a previous chat brings its report back with it. */
+interface BrainstormChatSession {
+  id: string;
+  title: string;
+  concept: BrainstormConcept | null;
+  turns: BrainstormChatTurn[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+const CHAT_KEY = "invenity:brainstorm-chats";
+const ACTIVE_KEY = "invenity:brainstorm-active";
+const MAX_SESSIONS = 30;
+const MAX_TURNS = 80;
+
+function loadSessions(userId: string): BrainstormChatSession[] {
+  try {
+    const raw = localStorage.getItem(`${CHAT_KEY}:${userId}`);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const now = new Date().toISOString();
+    return parsed
+      .filter(
+        (s): s is BrainstormChatSession =>
+          !!s && typeof s === "object" &&
+          typeof (s as BrainstormChatSession).id === "string" &&
+          Array.isArray((s as BrainstormChatSession).turns),
+      )
+      .map((s) => {
+        const concept =
+          s.concept && typeof s.concept === "object" && typeof s.concept.headline === "string"
+            ? s.concept
+            : null;
+        const turns = s.turns.filter(
+          (t) => !!t && (t.role === "user" || t.role === "assistant") && typeof t.content === "string",
+        );
+        return {
+          id: s.id,
+          concept,
+          turns: turns.slice(-MAX_TURNS),
+          title: typeof s.title === "string" && s.title.trim() ? s.title : concept?.headline ?? "Free talk",
+          createdAt: typeof s.createdAt === "string" ? s.createdAt : now,
+          updatedAt: typeof s.updatedAt === "string" ? s.updatedAt : now,
+        };
+      })
+      .slice(0, MAX_SESSIONS);
+  } catch {
+    return [];
+  }
+}
+
+function newSessionId(): string {
+  return typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+    ? crypto.randomUUID()
+    : `chat-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+}
+
+/* Quick questions for the side chat. With a report open they push the
+ * concept toward a real company / first web app; without one they are
+ * plain idea-fuel. They ride the normal chat path (a real model must be
+ * wired in for the conversation mode to answer). */
+const CONCEPT_CHIPS = [
+  "How do I turn this into a company?",
+  "What web app should I build first for this?",
+  "What would the first prototype cost?",
+  "Make the pitch punchier",
+];
+
+const FREE_CHIPS = [
+  "Help me pick an invention worth building this weekend",
+  "I want something that saves energy at home",
+  "What makes an idea a real company?",
+];
+
+/* The deterministic "how do I make this a company" route. It is part of
+ * the report itself (not the model), so it renders even when the AI
+ * engine is offline — the exact situation the honest model report
+ * describes. Concrete, ordered, and honest about what costs money. */
+const companyRoute = (c: BrainstormConcept) => [
+  {
+    icon: Globe,
+    title: "1 · Prove the demand with a landing page",
+    body: `Put the one-sentence promise of "${c.headline}" on a free one-page site (Carrd, Framer, or a single Next.js page on Vercel) with a waitlist button. Share it where the problem is felt daily. A hundred visits and twenty emails is a stronger signal than any opinion — including the AI's.`,
+  },
+  {
+    icon: Rocket,
+    title: "2 · Build the web app before the hardware",
+    body: "Ship the experience people would pay for as a web app first: one dashboard screen that simulates the sensing → deciding → acting loop with demo data. React or Next.js plus Supabase/Firebase free tiers is enough — it doubles as the companion app for the real device later.",
+  },
+  {
+    icon: Building2,
+    title: "3 · Pick the company lane that fits the money",
+    body: "Hardware-first: crowdfund the first batch before registering anything heavy. Service-first: sell the web app as a subscription while the device stays optional. Licensing: let an established maker pay for the mechanism. Formalize the company only when money or partners arrive — and write down founder splits from day one.",
+  },
+  {
+    icon: Banknote,
+    title: "4 · First revenue: pilots and pre-orders, not ads",
+    body: "Get 3-5 real users on a paid pilot — even discounted — or open pre-orders from the waitlist. Price the ongoing service, not just the gadget: recurring revenue is what keeps a young company alive. Reinvest the first money into safety testing and the first production run.",
+  },
+];
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -91,14 +198,84 @@ export default function AIBrainstorm() {
   const [retypeOpen, setRetypeOpen] = useState(false);
   const [retypeText, setRetypeText] = useState("");
   const [retypeError, setRetypeError] = useState<string | null>(null);
-  // Conversation mode under the report: the report is one shot, this keeps
-  // the talk going. The history lives ONLY here in the page — every turn
-  // sends the whole local list to the server, so nothing is stored there.
-  const [chatTurns, setChatTurns] = useState<BrainstormChatTurn[]>([]);
+  // The AI chats side panel: one active conversation plus the list of
+  // previous ones. Everything is local (localStorage, per user) — the
+  // server stays stateless, the whole history ships with every turn.
+  const [sessions, setSessions] = useState<BrainstormChatSession[]>([]);
+  const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
+  const [chatsLoaded, setChatsLoaded] = useState(false);
   const [chatInput, setChatInput] = useState("");
   const [chatBusy, setChatBusy] = useState(false);
   const [chatError, setChatError] = useState<string | null>(null);
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
+
+  const uid = user?.id ?? null;
+
+  const activeSession = useMemo(
+    () => sessions.find((s) => s.id === activeSessionId) ?? null,
+    [sessions, activeSessionId],
+  );
+  const chatTurns = activeSession?.turns ?? [];
+  const sortedSessions = useMemo(
+    () => [...sessions].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
+    [sessions],
+  );
+
+  // Restore this user's previous chats (and the one they had open, report
+  // included) when they arrive; give brand-new visitors a free-talk chat.
+  useEffect(() => {
+    if (!uid) return;
+    const loaded = loadSessions(uid);
+    setSessions(loaded);
+    setChatsLoaded(true);
+    let stored: string | null = null;
+    try {
+      stored = localStorage.getItem(`${ACTIVE_KEY}:${uid}`);
+    } catch {
+      /* no stored pointer — fall through */
+    }
+    const target = stored ? loaded.find((s) => s.id === stored) : null;
+    if (target) {
+      setActiveSessionId(target.id);
+      setConcept(target.concept);
+    } else if (loaded.length > 0) {
+      const newest = [...loaded].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+      setActiveSessionId(newest.id);
+      setConcept(newest.concept);
+    } else {
+      const now = new Date().toISOString();
+      const session: BrainstormChatSession = {
+        id: newSessionId(),
+        title: "Free talk",
+        concept: null,
+        turns: [],
+        createdAt: now,
+        updatedAt: now,
+      };
+      setSessions([session]);
+      setActiveSessionId(session.id);
+    }
+  }, [uid]);
+
+  // Persist the chats after the first load — every change from then on.
+  useEffect(() => {
+    if (!uid || !chatsLoaded) return;
+    try {
+      localStorage.setItem(`${CHAT_KEY}:${uid}`, JSON.stringify(sessions.slice(0, MAX_SESSIONS)));
+    } catch {
+      /* storage full — the panel keeps working from memory */
+    }
+  }, [sessions, uid, chatsLoaded]);
+
+  useEffect(() => {
+    if (!uid || !chatsLoaded) return;
+    try {
+      if (activeSessionId) localStorage.setItem(`${ACTIVE_KEY}:${uid}`, activeSessionId);
+      else localStorage.removeItem(`${ACTIVE_KEY}:${uid}`);
+    } catch {
+      /* ignore */
+    }
+  }, [activeSessionId, uid, chatsLoaded]);
 
   // Only the controller asks about the model wiring — the honest report
   // about the model is admin-only, and the endpoint 403s everyone else.
@@ -149,8 +326,8 @@ export default function AIBrainstorm() {
     return () => {
       window.removeEventListener("blur", show);
       window.removeEventListener("focus", hide);
-      document.removeEventListener("visibilitychange", onVis);
       window.removeEventListener("keyup", onKey);
+      document.removeEventListener("visibilitychange", onVis);
     };
   }, [isAdmin, concept]);
 
@@ -191,6 +368,58 @@ export default function AIBrainstorm() {
     );
   }
 
+  /* ---- session operations (the "Chats" place in the side panel) ---- */
+
+  const startSession = (boundConcept: BrainstormConcept | null) => {
+    const now = new Date().toISOString();
+    const session: BrainstormChatSession = {
+      id: newSessionId(),
+      title: boundConcept ? boundConcept.headline : "Free talk",
+      concept: boundConcept,
+      turns: [],
+      createdAt: now,
+      updatedAt: now,
+    };
+    setSessions((prev) => [session, ...prev].slice(0, MAX_SESSIONS));
+    setActiveSessionId(session.id);
+    setChatError(null);
+    setChatInput("");
+  };
+
+  const patchSession = (id: string, patch: Partial<BrainstormChatSession>) => {
+    setSessions((prev) =>
+      prev.map((s) =>
+        s.id === id ? { ...s, ...patch, updatedAt: new Date().toISOString() } : s,
+      ),
+    );
+  };
+
+  const openSession = (id: string) => {
+    if (chatBusy) return; // don't yank the transcript mid-flight
+    const target = sessions.find((s) => s.id === id);
+    if (!target || target.id === activeSessionId) return;
+    setActiveSessionId(target.id);
+    setConcept(target.concept);
+    setChatError(null);
+  };
+
+  const deleteSession = (id: string) => {
+    if (chatBusy) return;
+    const target = sessions.find((s) => s.id === id);
+    if (!target) return;
+    if (!window.confirm(`Delete "${target.title}" and its conversation? This can't be undone.`)) return;
+    const remaining = sessions.filter((s) => s.id !== id);
+    setSessions(remaining);
+    if (id !== activeSessionId) return;
+    const newest = [...remaining].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0] ?? null;
+    if (newest) {
+      setActiveSessionId(newest.id);
+      setConcept(newest.concept);
+    } else {
+      setActiveSessionId(null);
+    }
+  };
+
   const run = async (idea: string) => {
     if (loading) return;
     const text = idea.trim();
@@ -204,9 +433,9 @@ export default function AIBrainstorm() {
       setConcept(result.concept);
       setEngine(result.engine);
       setAiError(result.ai_error ?? null);
-      // A fresh report starts a fresh conversation.
-      setChatTurns([]);
-      setChatError(null);
+      // A fresh report opens its own chat on the side; the earlier chats
+      // stay listed above it as "previous chats".
+      startSession(result.concept);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "The brainstorm engine did not respond.");
     } finally {
@@ -214,16 +443,24 @@ export default function AIBrainstorm() {
     }
   };
 
-  /* One conversational turn about the report. If the previous call failed,
+  /* One conversational turn in the side panel. If the previous call failed,
    * the unanswered user message is still the last turn — re-sending the
-   * history as-is IS the retry, so no duplicate gets appended. */
-  const sendChat = async () => {
-    if (chatBusy || !concept) return;
-    const text = chatInput.trim();
-    const turns = [...chatTurns];
+   * history as-is IS the retry, so no duplicate gets appended. The concept
+   * grounding comes from the open session (null = free talk, the endpoint
+   * accepts both). */
+  const sendChat = async (prefill?: string) => {
+    if (chatBusy || !activeSession) return;
+    const text = (prefill ?? chatInput).trim();
+    const turns = [...activeSession.turns];
+    const patch: Partial<BrainstormChatSession> = { turns };
     if (text) {
       turns.push({ role: "user", content: text.slice(0, 2000) });
-      setChatTurns(turns);
+      patch.turns = turns;
+      // A free-talk session takes its title from the first thing you ask.
+      if (!activeSession.concept && activeSession.turns.length === 0) {
+        patch.title = text.slice(0, 60);
+      }
+      patchSession(activeSession.id, patch);
       setChatInput("");
     }
     // Nothing to send: no new text, and the last turn is not an unanswered
@@ -232,8 +469,10 @@ export default function AIBrainstorm() {
     setChatBusy(true);
     setChatError(null);
     try {
-      const res = await brainstormChat(concept, turns);
-      setChatTurns([...turns, { role: "assistant", content: res.reply }]);
+      const res = await brainstormChat(activeSession.concept, turns);
+      patchSession(activeSession.id, {
+        turns: [...turns, { role: "assistant", content: res.reply }],
+      });
     } catch (err) {
       setChatError(err instanceof Error ? err.message : "The assistant could not answer just now.");
     } finally {
@@ -242,6 +481,7 @@ export default function AIBrainstorm() {
   };
   const canSend =
     !chatBusy &&
+    activeSession !== null &&
     (chatInput.trim().length > 0 ||
       (chatTurns.length > 0 && chatTurns[chatTurns.length - 1].role === "user"));
 
@@ -352,7 +592,7 @@ export default function AIBrainstorm() {
   };
 
   // Non-admin guards: selection, clipboard and the context menu stay off
-  // over the report so the concept cannot be carried away from the page.
+  // over the report and the side chat so neither can be carried away.
   const guard = (e: React.SyntheticEvent) => {
     if (!isAdmin) e.preventDefault();
   };
@@ -363,321 +603,445 @@ export default function AIBrainstorm() {
       <Navbar />
       <main className="relative flex-1 px-4 py-8 md:px-6 md:py-12">
         <div className="bg-gradient-mesh pointer-events-none absolute inset-0 opacity-40" />
-        <div className="relative mx-auto max-w-3xl">
-          <Card className="glass-strong mb-6 flex items-center gap-3 border-accent/30 p-4">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-accent/40 bg-accent/10">
-              <Brain className="text-accent h-5 w-5" />
-            </div>
-            <div className="flex-1">
-              <h2 className="gold-text font-semibold">AI Brainstorm</h2>
-              <p className="text-xs text-muted-foreground">Your AI co-creator for invention ideas</p>
-            </div>
-            {/* Whether a real model is wired in is part of the honest report
-                about the model — controller eyes only. */}
-            {isAdmin && aiStatus && (
-              <Badge
-                variant="outline"
-                className={aiStatus.configured
-                  ? "border-accent/50 bg-accent/10 text-accent"
-                  : "border-border/60 text-muted-foreground"}
-                title={aiStatus.configured ? aiStatus.model : undefined}
-              >
-                {aiStatus.configured ? "Model connected" : "Built-in engine"}
-              </Badge>
+        {/* Two columns on desktop: the work (input + report) on the left,
+            the AI chats on the side — always reachable, not buried under
+            the output. On narrow screens the panel stacks underneath. */}
+        <div className="relative mx-auto grid max-w-7xl gap-6 lg:grid-cols-[minmax(0,1fr)_400px]">
+          <div className="min-w-0">
+            <Card className="glass-strong mb-6 flex items-center gap-3 border-accent/30 p-4">
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-accent/40 bg-accent/10">
+                <Brain className="text-accent h-5 w-5" />
+              </div>
+              <div className="flex-1">
+                <h2 className="gold-text font-semibold">AI Brainstorm</h2>
+                <p className="text-xs text-muted-foreground">Your AI co-creator for invention ideas</p>
+              </div>
+              {/* Whether a real model is wired in is part of the honest report
+                  about the model — controller eyes only. */}
+              {isAdmin && aiStatus && (
+                <Badge
+                  variant="outline"
+                  className={aiStatus.configured
+                    ? "border-accent/50 bg-accent/10 text-accent"
+                    : "border-border/60 text-muted-foreground"}
+                  title={aiStatus.configured ? aiStatus.model : undefined}
+                >
+                  {aiStatus.configured ? "Model connected" : "Built-in engine"}
+                </Badge>
+              )}
+            </Card>
+
+            {/* Server wiring hints are for the controller (admin) only —
+                inventors just use the engine, whatever is under the hood. */}
+            {isAdmin && aiStatus && !aiStatus.configured && (
+              <Card className="mb-6 border-border/60 p-3 text-xs text-muted-foreground">
+                The built-in engine shapes ideas offline. To plug in a real model, set{" "}
+                <code className="rounded bg-secondary/60 px-1 py-0.5 text-[11px]">HF_TOKEN</code>{" "}
+                in the server environment — the wiring is documented in{" "}
+                <span className="font-medium text-foreground">AI-SETUP.md</span> in the repo.
+              </Card>
             )}
-          </Card>
 
-          {/* Server wiring hints are for the controller (admin) only —
-              inventors just use the engine, whatever is under the hood. */}
-          {isAdmin && aiStatus && !aiStatus.configured && (
-            <Card className="mb-6 border-border/60 p-3 text-xs text-muted-foreground">
-              The built-in engine shapes ideas offline. To plug in a real model, set{" "}
-              <code className="rounded bg-secondary/60 px-1 py-0.5 text-[11px]">HF_TOKEN</code>{" "}
-              in the server environment — the wiring is documented in{" "}
-              <span className="font-medium text-foreground">AI-SETUP.md</span> in the repo.
-            </Card>
-          )}
+            {/* The honest model-status report — controller eyes only. Regular
+                inventors get the draft either way, without the plumbing talk. */}
+            {isAdmin && aiStatus?.configured && concept && !loading && engine === "template" && (
+              <Card className="mb-6 border-warning/40 bg-warning/5 p-3 text-xs text-warning">
+                <span className="font-semibold">Honest report:</span> your HF key is connected
+                ({aiStatus.model}), but the model call failed just now
+                {aiError ? <> — <span className="opacity-80">{aiError}</span></> : null}. This draft came
+                from the built-in engine instead. Try again; if it keeps failing, check the key's
+                "Make calls to Inference Providers" permission on Hugging Face.
+              </Card>
+            )}
 
-          {/* The honest model-status report — controller eyes only. Regular
-              inventors get the draft either way, without the plumbing talk. */}
-          {isAdmin && aiStatus?.configured && concept && !loading && engine === "template" && (
-            <Card className="mb-6 border-warning/40 bg-warning/5 p-3 text-xs text-warning">
-              <span className="font-semibold">Honest report:</span> your HF key is connected
-              ({aiStatus.model}), but the model call failed just now
-              {aiError ? <> — <span className="opacity-80">{aiError}</span></> : null}. This draft came
-              from the built-in engine instead. Try again; if it keeps failing, check the key's
-              "Make calls to Inference Providers" permission on Hugging Face.
-            </Card>
-          )}
+            <div className="text-center">
+              <div className="mx-auto mb-6 w-fit">
+                <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-3xl border border-accent/40 bg-accent/10">
+                  <Brain className="text-accent h-10 w-10" />
+                </div>
+              </div>
+              <h3 className="gradient-text mb-2 text-2xl font-bold md:text-3xl">What do you want to invent?</h3>
+              <p className="mx-auto mb-8 max-w-md text-muted-foreground">
+                Describe your idea and the brainstorm engine will shape it into a full concept —
+                problem, solution, how it works, components, and your next steps.
+              </p>
 
-          <div className="text-center">
-            <div className="mx-auto mb-6 w-fit">
-              <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-3xl border border-accent/40 bg-accent/10">
-                <Brain className="text-accent h-10 w-10" />
+              <form
+                onSubmit={(e) => { e.preventDefault(); void run(input); }}
+                className="mx-auto flex max-w-2xl gap-2"
+              >
+                <Input
+                  value={input}
+                  onChange={(e) => setInput(e.target.value)}
+                  placeholder="Describe your invention idea…"
+                  className="h-12 rounded-2xl border-accent/25 bg-card/70 backdrop-blur-md"
+                />
+                <Button type="submit" size="lg" className="rounded-2xl bg-gradient-primary px-6" disabled={loading}>
+                  {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowRight className="h-4 w-4" />}
+                </Button>
+              </form>
+
+              <div className="mx-auto mt-6 grid max-w-2xl gap-3 md:grid-cols-2">
+                {examples.map((ex) => (
+                  <Card
+                    key={ex}
+                    className="card-lift cursor-pointer p-4 text-left"
+                    onClick={() => { setInput(ex); void run(ex); }}
+                  >
+                    <Lightbulb className="text-accent mb-2 h-4 w-4" />
+                    <p className="text-sm">{ex}</p>
+                  </Card>
+                ))}
               </div>
             </div>
-            <h3 className="gradient-text mb-2 text-2xl font-bold md:text-3xl">What do you want to invent?</h3>
-            <p className="mx-auto mb-8 max-w-md text-muted-foreground">
-              Describe your idea and the brainstorm engine will shape it into a full concept —
-              problem, solution, how it works, components, and your next steps.
-            </p>
 
-            <form
-              onSubmit={(e) => { e.preventDefault(); void run(input); }}
-              className="mx-auto flex max-w-2xl gap-2"
-            >
-              <Input
-                value={input}
-                onChange={(e) => setInput(e.target.value)}
-                placeholder="Describe your invention idea…"
-                className="h-12 rounded-2xl border-accent/25 bg-card/70 backdrop-blur-md"
-              />
-              <Button type="submit" size="lg" className="rounded-2xl bg-gradient-primary px-6" disabled={loading}>
-                {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowRight className="h-4 w-4" />}
-              </Button>
-            </form>
+            {loading && (
+              <Card className="glass-strong mt-10 flex items-center justify-center gap-3 p-10 text-muted-foreground">
+                <Loader2 className="h-5 w-5 animate-spin text-accent" />
+                <span className="text-sm">Shaping your concept — problem, mechanism, components…</span>
+              </Card>
+            )}
 
-            <div className="mx-auto mt-6 grid max-w-2xl gap-3 md:grid-cols-2">
-              {examples.map((ex) => (
-                <Card
-                  key={ex}
-                  className="card-lift cursor-pointer p-4 text-left"
-                  onClick={() => { setInput(ex); void run(ex); }}
-                >
-                  <Lightbulb className="text-accent mb-2 h-4 w-4" />
-                  <p className="text-sm">{ex}</p>
-                </Card>
-              ))}
-            </div>
+            {concept && !loading && (
+              <div
+                ref={reportRef}
+                className={cn(
+                  "ai-protected relative mt-10",
+                  !isAdmin && "select-none",
+                  !isAdmin && blurred && "ai-blurred",
+                )}
+                onCopy={guard}
+                onCut={guard}
+                onContextMenu={guard}
+              >
+                <div className="ai-report-body">
+                  <Card className="glass-strong card-lift overflow-hidden p-0">
+                    <div className="border-b border-border/60 bg-gradient-hero p-6 md:p-8">
+                      <div className="flex flex-wrap items-center gap-3">
+                        <Badge variant="outline" className="border-accent/40 text-accent">
+                          {CATEGORY_LABEL[concept.category] ?? concept.category}
+                        </Badge>
+                        <Badge variant="outline" className="border-border/60 text-muted-foreground">Brainstorm draft</Badge>
+                        {/* Which engine produced this is part of the honest
+                            report about the model — admin only. */}
+                        {engine && (
+                          <Badge
+                            variant="outline"
+                            className={engine === "ai" ? "border-accent/40 text-accent" : "border-border/60 text-muted-foreground"}
+                          >
+                            {engine === "ai" ? "AI engine" : "Built-in engine"}
+                          </Badge>
+                        )}
+                        <Badge variant="outline" className="border-accent/30 text-accent/80">
+                          Posts with the "AI brainstormed" badge
+                        </Badge>
+                      </div>
+                      <h2 className="gradient-text mt-3 text-2xl font-bold md:text-3xl">{concept.headline}</h2>
+                      <p className="mt-3 leading-relaxed text-muted-foreground">{concept.pitch}</p>
+                    </div>
+
+                    <div className="space-y-4 p-6 md:p-8">
+                      <Section title="The problem">
+                        <p className="leading-relaxed text-muted-foreground">{concept.problem}</p>
+                      </Section>
+                      <Section title="The solution">
+                        <p className="leading-relaxed text-muted-foreground">{concept.solution}</p>
+                      </Section>
+                      <Section title="How it works">
+                        <ol className="space-y-2">
+                          {concept.how_it_works.map((s, i) => (
+                            <li key={i} className="flex gap-2 text-sm leading-relaxed text-muted-foreground">
+                              <span className="gold-text font-bold">{i + 1}.</span> {s}
+                            </li>
+                          ))}
+                        </ol>
+                      </Section>
+                      <Section title="Key features">
+                        <ul className="space-y-2">
+                          {concept.key_features.map((s, i) => (
+                            <li key={i} className="flex gap-2 text-sm leading-relaxed text-muted-foreground">
+                              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-accent" /> {s}
+                            </li>
+                          ))}
+                        </ul>
+                      </Section>
+                      <Section title="Suggested components">
+                        <ul className="space-y-1.5">
+                          {concept.components.map((s, i) => (
+                            <li key={i} className="flex gap-2 text-sm text-muted-foreground">
+                              <Wrench className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent/70" /> {s}
+                            </li>
+                          ))}
+                        </ul>
+                      </Section>
+                      <Section title="Challenges to solve">
+                        <ul className="space-y-1.5">
+                          {concept.challenges.map((s, i) => (
+                            <li key={i} className="flex gap-2 text-sm leading-relaxed text-muted-foreground">
+                              <CircleDot className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" /> {s}
+                            </li>
+                          ))}
+                        </ul>
+                      </Section>
+                      <Section title="Your next steps">
+                        <ol className="space-y-2">
+                          {concept.next_steps.map((s, i) => (
+                            <li key={i} className="flex gap-2 text-sm leading-relaxed text-muted-foreground">
+                              <span className="gold-text font-bold">{i + 1}.</span> {s}
+                            </li>
+                          ))}
+                        </ol>
+                      </Section>
+
+                      {/* The road from concept to company — deterministic,
+                          so the recommendation is there even on days the
+                          model is not. Each step names a web-app-shaped
+                          first move that costs nothing but time. */}
+                      <Section title="From idea to company — the web-app route">
+                        <div className="grid gap-3 md:grid-cols-2">
+                          {companyRoute(concept).map((step) => (
+                            <div key={step.title} className="rounded-2xl border border-border/60 bg-secondary/40 p-4">
+                              <div className="flex items-center gap-2">
+                                <step.icon className="h-4 w-4 shrink-0 text-accent" />
+                                <h4 className="text-sm font-semibold">{step.title}</h4>
+                              </div>
+                              <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">{step.body}</p>
+                            </div>
+                          ))}
+                        </div>
+                      </Section>
+
+                      <div className="flex flex-wrap gap-3 border-t border-border/40 pt-5">
+                        <Button
+                          onClick={isAdmin ? postAsIdeaAdmin : openRetype}
+                          className="btn-shine rounded-full bg-gradient-primary"
+                        >
+                          <Lightbulb className="mr-2 h-4 w-4" /> Post it as an idea
+                        </Button>
+                        {/* Carrying the text out of the page is the
+                            controller's privilege; inventors retype instead. */}
+                        {isAdmin && (
+                          <Button onClick={copy} variant="outline" className="rounded-full border-accent/40 hover:border-accent hover:text-accent">
+                            <Copy className="mr-2 h-4 w-4" /> Copy the concept
+                          </Button>
+                        )}
+                        <Button
+                          variant="outline"
+                          className="rounded-full"
+                          onClick={() => {
+                            setConcept(null); setInput(""); setAiError(null); setEngine(null);
+                            setChatError(null); setChatInput("");
+                            startSession(null);
+                          }}
+                        >
+                          <RotateCcw className="mr-2 h-4 w-4" /> Brainstorm another
+                        </Button>
+                      </div>
+                    </div>
+                  </Card>
+                </div>
+
+                {/* View-only chrome for non-admins: watermark + shield note.
+                    Both sit outside the blurred body, so even a task-switch
+                    screenshot shows whose report this is. */}
+                {!isAdmin && <AiWatermark owner={watermarkOwner} />}
+                {!isAdmin && (
+                  <div className="ai-shield-overlay">
+                    <div className="ai-shield-card">
+                      <ShieldCheck className="text-accent h-4 w-4" />
+                      View-only report — click back into the window to continue
+                    </div>
+                  </div>
+                )}
+                {!isAdmin && (
+                  <p className="ai-print-note">
+                    The AI Brainstorm report is view-only and can't be printed, copied or screenshotted.
+                  </p>
+                )}
+              </div>
+            )}
           </div>
 
-          {loading && (
-            <Card className="glass-strong mt-10 flex items-center justify-center gap-3 p-10 text-muted-foreground">
-              <Loader2 className="h-5 w-5 animate-spin text-accent" />
-              <span className="text-sm">Shaping your concept — problem, mechanism, components…</span>
-            </Card>
-          )}
-
-          {concept && !loading && (
+          {/* THE AI ON THE SIDE. A real chats place: new chat, previous
+              chats, the open conversation. It exists before, with or
+              without a report — free talk when nothing is open, grounded in
+              the report once there is one. Non-admins get the same view-only
+              guards as the report (no copy, no screenshot); the messages
+              area prints nothing and blurs with the shield. */}
+          <aside className="min-w-0 lg:sticky lg:top-24 lg:h-[calc(100vh-7rem)] lg:self-start">
             <div
-              ref={reportRef}
-              className={cn(
-                "ai-protected relative mt-10",
-                !isAdmin && "select-none",
-                !isAdmin && blurred && "ai-blurred",
-              )}
+              className={cn("min-w-0", !isAdmin && blurred && "pointer-events-none blur-md")}
               onCopy={guard}
               onCut={guard}
               onContextMenu={guard}
             >
-              <div className="ai-report-body">
-                <Card className="glass-strong card-lift overflow-hidden p-0">
-                  <div className="border-b border-border/60 bg-gradient-hero p-6 md:p-8">
-                    <div className="flex flex-wrap items-center gap-3">
-                      <Badge variant="outline" className="border-accent/40 text-accent">
-                        {CATEGORY_LABEL[concept.category] ?? concept.category}
-                      </Badge>
-                      <Badge variant="outline" className="border-border/60 text-muted-foreground">Brainstorm draft</Badge>
-                      {/* Which engine produced this is part of the honest
-                          report about the model — admin only. */}
-                      {engine && (
-                        <Badge
-                          variant="outline"
-                          className={engine === "ai" ? "border-accent/40 text-accent" : "border-border/60 text-muted-foreground"}
-                        >
-                          {engine === "ai" ? "AI engine" : "Built-in engine"}
-                        </Badge>
-                      )}
-                      <Badge variant="outline" className="border-accent/30 text-accent/80">
-                        Posts with the "AI brainstormed" badge
-                      </Badge>
+              <Card className="glass-strong flex h-full max-h-[75vh] flex-col overflow-hidden p-0 lg:max-h-none">
+                <div className="shrink-0 border-b border-border/60 bg-gradient-hero p-4">
+                  <div className="flex items-center gap-3">
+                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-accent/40 bg-accent/10">
+                      <MessageSquare className="text-accent h-4 w-4" />
                     </div>
-                    <h2 className="gradient-text mt-3 text-2xl font-bold md:text-3xl">{concept.headline}</h2>
-                    <p className="mt-3 leading-relaxed text-muted-foreground">{concept.pitch}</p>
-                  </div>
-
-                  <div className="space-y-4 p-6 md:p-8">
-                    <Section title="The problem">
-                      <p className="leading-relaxed text-muted-foreground">{concept.problem}</p>
-                    </Section>
-                    <Section title="The solution">
-                      <p className="leading-relaxed text-muted-foreground">{concept.solution}</p>
-                    </Section>
-                    <Section title="How it works">
-                      <ol className="space-y-2">
-                        {concept.how_it_works.map((s, i) => (
-                          <li key={i} className="flex gap-2 text-sm leading-relaxed text-muted-foreground">
-                            <span className="gold-text font-bold">{i + 1}.</span> {s}
-                          </li>
-                        ))}
-                      </ol>
-                    </Section>
-                    <Section title="Key features">
-                      <ul className="space-y-2">
-                        {concept.key_features.map((s, i) => (
-                          <li key={i} className="flex gap-2 text-sm leading-relaxed text-muted-foreground">
-                            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-accent" /> {s}
-                          </li>
-                        ))}
-                      </ul>
-                    </Section>
-                    <Section title="Suggested components">
-                      <ul className="space-y-1.5">
-                        {concept.components.map((s, i) => (
-                          <li key={i} className="flex gap-2 text-sm text-muted-foreground">
-                            <Wrench className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent/70" /> {s}
-                          </li>
-                        ))}
-                      </ul>
-                    </Section>
-                    <Section title="Challenges to solve">
-                      <ul className="space-y-1.5">
-                        {concept.challenges.map((s, i) => (
-                          <li key={i} className="flex gap-2 text-sm leading-relaxed text-muted-foreground">
-                            <CircleDot className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" /> {s}
-                          </li>
-                        ))}
-                      </ul>
-                    </Section>
-                    <Section title="Your next steps">
-                      <ol className="space-y-2">
-                        {concept.next_steps.map((s, i) => (
-                          <li key={i} className="flex gap-2 text-sm leading-relaxed text-muted-foreground">
-                            <span className="gold-text font-bold">{i + 1}.</span> {s}
-                          </li>
-                        ))}
-                      </ol>
-                    </Section>
-
-                    <div className="flex flex-wrap gap-3 border-t border-border/40 pt-5">
-                      <Button
-                        onClick={isAdmin ? postAsIdeaAdmin : openRetype}
-                        className="btn-shine rounded-full bg-gradient-primary"
-                      >
-                        <Lightbulb className="mr-2 h-4 w-4" /> Post it as an idea
-                      </Button>
-                      {/* Carrying the text out of the page is the
-                          controller's privilege; inventors retype instead. */}
-                      {isAdmin && (
-                        <Button onClick={copy} variant="outline" className="rounded-full border-accent/40 hover:border-accent hover:text-accent">
-                          <Copy className="mr-2 h-4 w-4" /> Copy the concept
-                        </Button>
-                      )}
-                      <Button
-                        variant="outline"
-                        className="rounded-full"
-                        onClick={() => { setConcept(null); setInput(""); setAiError(null); setEngine(null); setChatTurns([]); setChatError(null); setChatInput(""); }}
-                      >
-                        <RotateCcw className="mr-2 h-4 w-4" /> Brainstorm another
-                      </Button>
+                    <div className="min-w-0 flex-1">
+                      <h3 className="gold-text font-semibold">AI chats</h3>
+                      <p className="truncate text-xs text-muted-foreground">
+                        {activeSession?.concept
+                          ? "Grounded in the report on the left"
+                          : "New chat, previous chats, free talk"}
+                      </p>
                     </div>
-                  </div>
-                </Card>
-              </div>
-
-              {/* Conversation mode: keep talking about the report in plain
-                  talk. It lives inside the same protected surface as the
-                  report, so the view-only shield covers it too, and the
-                  history stays local — every turn ships the whole list to
-                  the stateless endpoint. */}
-              <div className="ai-report-body mt-6">
-                <Card className="glass-strong card-lift overflow-hidden p-0">
-                  <div className="border-b border-border/60 bg-gradient-hero p-5">
-                    <div className="flex items-center gap-3">
-                      <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-accent/40 bg-accent/10">
-                        <MessageSquare className="text-accent h-4 w-4" />
-                      </div>
-                      <div className="flex-1">
-                        <h3 className="gold-text font-semibold">Keep talking about this concept</h3>
-                        <p className="text-xs text-muted-foreground">
-                          The assistant knows the report above — refine the pitch, redesign parts, cost it, plan the prototype.
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-                  <div
-                    ref={chatScrollRef}
-                    className="max-h-80 space-y-3 overflow-y-auto p-5"
-                  >
-                    {chatTurns.length === 0 && !chatBusy && !chatError && (
-                      <div className="rounded-2xl border border-border/60 bg-secondary/40 p-4 text-sm leading-relaxed text-muted-foreground">
-                        Ask anything about the report — "make the pitch punchier", "swap the
-                        battery for a supercapacitor", "what would a first prototype cost?".
-                        The conversation stays on this page and nothing about it is stored on
-                        the server.
-                      </div>
-                    )}
-                    {chatTurns.map((t, i) => (
-                      <div key={i} className={cn("flex", t.role === "user" ? "justify-end" : "justify-start")}>
-                        <div
-                          className={cn(
-                            "max-w-[85%] whitespace-pre-wrap rounded-2xl px-4 py-2.5 text-sm leading-relaxed",
-                            t.role === "user"
-                              ? "bg-gradient-primary text-primary-foreground"
-                              : "border border-border/60 bg-secondary/40 text-foreground",
-                          )}
-                        >
-                          {t.content}
-                        </div>
-                      </div>
-                    ))}
-                    {chatBusy && (
-                      <div className="flex justify-start">
-                        <div className="flex items-center gap-2 rounded-2xl border border-border/60 bg-secondary/40 px-4 py-2.5 text-sm text-muted-foreground">
-                          <Loader2 className="h-3.5 w-3.5 animate-spin text-accent" /> Thinking…
-                        </div>
-                      </div>
-                    )}
-                    {chatError && (
-                      <div className="rounded-2xl border border-destructive/40 bg-destructive/10 p-3 text-xs leading-relaxed text-destructive">
-                        {chatError} — send again to retry.
-                      </div>
-                    )}
-                  </div>
-                  <form
-                    onSubmit={(e) => { e.preventDefault(); void sendChat(); }}
-                    className="flex gap-2 border-t border-border/60 p-4"
-                  >
-                    <Input
-                      value={chatInput}
-                      onChange={(e) => setChatInput(e.target.value)}
-                      placeholder="Ask about parts, costs, the prototype plan…"
-                      className="rounded-2xl border-accent/25 bg-card/70"
-                      disabled={chatBusy}
-                      maxLength={2000}
-                    />
                     <Button
-                      type="submit"
-                      size="icon"
-                      aria-label="Send"
-                      className="shrink-0 rounded-2xl bg-gradient-primary"
-                      disabled={!canSend}
+                      onClick={() => startSession(concept)}
+                      size="sm"
+                      aria-label="New chat"
+                      className="h-8 shrink-0 rounded-full bg-gradient-primary px-3"
+                      disabled={chatBusy}
                     >
-                      {chatBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+                      <Plus className="mr-1 h-3.5 w-3.5" /> New chat
                     </Button>
-                  </form>
-                </Card>
-              </div>
-
-              {/* View-only chrome for non-admins: watermark + shield note.
-                  Both sit outside the blurred body, so even a task-switch
-                  screenshot shows whose report this is. */}
-              {!isAdmin && <AiWatermark owner={watermarkOwner} />}
-              {!isAdmin && (
-                <div className="ai-shield-overlay">
-                  <div className="ai-shield-card">
-                    <ShieldCheck className="text-accent h-4 w-4" />
-                    View-only report — click back into the window to continue
                   </div>
                 </div>
-              )}
-              {!isAdmin && (
-                <p className="ai-print-note">
-                  The AI Brainstorm report is view-only and can't be printed, copied or screenshotted.
-                </p>
-              )}
+
+                {/* Previous chats — tap one to reopen it, report included. */}
+                {sortedSessions.length > 0 && (
+                  <div className="shrink-0 border-b border-border/60 bg-secondary/30 p-3">
+                    <p className="gold-text mb-2 text-[10px] font-bold uppercase tracking-[0.18em]">
+                      Previous chats
+                    </p>
+                    <div className="max-h-36 space-y-1.5 overflow-y-auto pr-1">
+                      {sortedSessions.map((s) => (
+                        <div
+                          key={s.id}
+                          role="button"
+                          tabIndex={0}
+                          onClick={() => openSession(s.id)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" || e.key === " ") {
+                              e.preventDefault();
+                              openSession(s.id);
+                            }
+                          }}
+                          className={cn(
+                            "group flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2 text-left transition-colors",
+                            s.id === activeSessionId
+                              ? "border-accent/50 bg-accent/10"
+                              : "border-border/50 bg-card/50 hover:border-accent/30 hover:bg-secondary/60",
+                          )}
+                        >
+                          <div className="min-w-0 flex-1">
+                            <p className={cn(
+                              "truncate text-xs font-medium",
+                              s.id === activeSessionId ? "text-accent" : "text-foreground",
+                            )}>
+                              {s.title}
+                            </p>
+                            <p className="text-[10px] text-muted-foreground">
+                              {new Date(s.updatedAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
+                              {" · "}
+                              {s.turns.length} {s.turns.length === 1 ? "message" : "messages"}
+                              {s.concept ? "" : " · free talk"}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            aria-label={`Delete ${s.title}`}
+                            className="shrink-0 rounded-md p-1 text-muted-foreground opacity-50 transition-opacity hover:bg-destructive/10 hover:text-destructive hover:opacity-100"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              deleteSession(s.id);
+                            }}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* The open conversation. */}
+                <div
+                  ref={chatScrollRef}
+                  className="min-h-[16rem] flex-1 space-y-3 overflow-y-auto p-4 lg:min-h-0"
+                >
+                  {chatTurns.length === 0 && !chatBusy && !chatError && (
+                    <div className="rounded-2xl border border-border/60 bg-secondary/40 p-4 text-sm leading-relaxed text-muted-foreground">
+                      {activeSession?.concept
+                        ? <>Ask anything about the report on the left — "make the pitch punchier", "swap the battery for a supercapacitor", "what would a first prototype cost?". Pick a quick question below, or type your own.</>
+                        : <>Free talk with the AI — no report open. Ask for invention ideas here, or shape one on the left and the chat sticks to it. Previous chats stay listed above.</>}
+                    </div>
+                  )}
+                  {chatTurns.map((t, i) => (
+                    <div key={i} className={cn("flex", t.role === "user" ? "justify-end" : "justify-start")}>
+                      <div
+                        className={cn(
+                          "max-w-[85%] whitespace-pre-wrap rounded-2xl px-4 py-2.5 text-sm leading-relaxed",
+                          t.role === "user"
+                            ? "bg-gradient-primary text-primary-foreground"
+                            : "border border-border/60 bg-secondary/40 text-foreground",
+                        )}
+                      >
+                        {t.content}
+                      </div>
+                    </div>
+                  ))}
+                  {chatBusy && (
+                    <div className="flex justify-start">
+                      <div className="flex items-center gap-2 rounded-2xl border border-border/60 bg-secondary/40 px-4 py-2.5 text-sm text-muted-foreground">
+                        <Loader2 className="h-3.5 w-3.5 animate-spin text-accent" /> Thinking…
+                      </div>
+                    </div>
+                  )}
+                  {chatError && (
+                    <div className="rounded-2xl border border-destructive/40 bg-destructive/10 p-3 text-xs leading-relaxed text-destructive">
+                      {chatError} — send again to retry.
+                    </div>
+                  )}
+                </div>
+
+                {/* Recommendation quick-prompts: the fast lane from concept
+                    to company / first web app. */}
+                {activeSession && !chatBusy && (
+                  <div className="flex shrink-0 flex-wrap gap-1.5 px-4 pb-2 pt-1">
+                    {(activeSession.concept ? CONCEPT_CHIPS : FREE_CHIPS).map((chip) => (
+                      <button
+                        key={chip}
+                        type="button"
+                        onClick={() => void sendChat(chip)}
+                        className="rounded-full border border-border/60 bg-card/60 px-3 py-1 text-[11px] text-muted-foreground transition-colors hover:border-accent/50 hover:text-accent"
+                      >
+                        {chip}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                <form
+                  onSubmit={(e) => { e.preventDefault(); void sendChat(); }}
+                  className="flex shrink-0 gap-2 border-t border-border/60 p-4"
+                >
+                  <Input
+                    value={chatInput}
+                    onChange={(e) => setChatInput(e.target.value)}
+                    placeholder={activeSession?.concept
+                      ? "Ask about parts, costs, the prototype plan…"
+                      : "Ask for ideas, features, plans…"}
+                    className="rounded-2xl border-accent/25 bg-card/70"
+                    disabled={chatBusy}
+                    maxLength={2000}
+                  />
+                  <Button
+                    type="submit"
+                    size="icon"
+                    aria-label="Send"
+                    className="shrink-0 rounded-2xl bg-gradient-primary"
+                    disabled={!canSend}
+                  >
+                    {chatBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+                  </Button>
+                </form>
+              </Card>
             </div>
-          )}
+          </aside>
         </div>
       </main>
       <Footer />
