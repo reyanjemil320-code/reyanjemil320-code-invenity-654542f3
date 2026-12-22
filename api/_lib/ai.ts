@@ -212,3 +212,184 @@ export async function aiConcept(
     clearTimeout(timer);
   }
 }
+
+/* ---------- Conversation mode: keep talking with the AI ------------------- *
+ * The structured report is one shot; this keeps the conversation going in
+ * plain talk. The client sends the whole local history every turn (the
+ * server stays stateless — nothing about the chat is stored), the concept
+ * report rides along as grounding context, and the model answers in normal
+ * conversational text — never JSON. */
+
+export interface ChatTurn {
+  role: "user" | "assistant";
+  content: string;
+}
+
+const CHAT_SYSTEM_PROMPT = [
+  "You are the inventor's AI co-creator on Invenity, an inventor community.",
+  "You just shaped the inventor's raw idea into a structured concept report, and now",
+  "the inventor wants to KEEP TALKING about it in a normal conversation.",
+  "Reply in plain conversational text — NEVER JSON, never code fences, no bureaucratic headings.",
+  "Short paragraphs or a compact bullet list are fine. Stay concrete and engineering-minded:",
+  "refine the pitch, redesign parts, cost it out, plan the prototype, challenge assumptions,",
+  "or spin off variants — whatever the inventor asks, building on the concept report below.",
+  "Keep each reply under 220 words unless the inventor explicitly asks for depth.",
+].join(" ");
+
+/* Compact, bounded grounding text built from the client-sent concept. Only
+ * known fields are read and every one is sliced, so a hand-rolled client
+ * cannot smuggle an unlimited prompt in through the concept object. */
+function conceptContext(concept: Record<string, unknown> | null): string {
+  if (!concept || typeof concept !== "object") return "";
+  const s = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
+  const list = (v: unknown, max: number) =>
+    Array.isArray(v)
+      ? v
+          .filter((x) => typeof x === "string")
+          .map((x) => (x as string).trim())
+          .filter(Boolean)
+          .slice(0, 10)
+          .join(" | ")
+          .slice(0, max)
+      : "";
+  const parts = [
+    s(concept.headline, 200) && `Headline: ${s(concept.headline, 200)}`,
+    s(concept.category, 40) && `Category: ${s(concept.category, 40)}`,
+    s(concept.pitch, 900) && `Pitch: ${s(concept.pitch, 900)}`,
+    s(concept.problem, 700) && `Problem: ${s(concept.problem, 700)}`,
+    s(concept.solution, 700) && `Solution: ${s(concept.solution, 700)}`,
+    list(concept.key_features, 700) && `Key features: ${list(concept.key_features, 700)}`,
+    list(concept.components, 700) && `Suggested components: ${list(concept.components, 700)}`,
+  ].filter(Boolean);
+  return parts.length ? `THE CONCEPT REPORT YOU PRODUCED:\n${parts.join("\n")}` : "";
+}
+
+/* Pull a short human-readable reason out of a failed provider response. */
+async function modelErrorDetail(res: Response): Promise<string> {
+  let detail = `model HTTP ${res.status}`;
+  try {
+    const errJson = (await res.json()) as { error?: { message?: string } | string };
+    const m = typeof errJson.error === "string" ? errJson.error : errJson.error?.message;
+    if (m) detail = m.slice(0, 160);
+  } catch {
+    /* keep the HTTP-code reason */
+  }
+  return detail;
+}
+
+async function chatGemini(
+  key: string,
+  model: string,
+  turns: ChatTurn[],
+  system: string,
+  signal: AbortSignal,
+): Promise<string> {
+  const res = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+    {
+      method: "POST",
+      headers: { "x-goog-api-key": key, "Content-Type": "application/json" },
+      signal,
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: system }] },
+        // Gemini names the assistant role "model".
+        contents: turns.map((t) => ({
+          role: t.role === "assistant" ? "model" : "user",
+          parts: [{ text: t.content }],
+        })),
+        // Free-form prose: no responseMimeType here — that switch is what
+        // makes the structured report, and chat must NOT answer in JSON.
+        generationConfig: { temperature: 0.8, topP: 0.95, maxOutputTokens: 900 },
+      }),
+    },
+  );
+  if (!res.ok) throw new Error(await modelErrorDetail(res));
+  const data = (await res.json()) as {
+    candidates?: { content?: { parts?: { text?: string }[] } }[];
+  };
+  const text = (data.candidates?.[0]?.content?.parts ?? [])
+    .map((p) => p.text ?? "")
+    .join("")
+    .trim();
+  if (!text) throw new Error("model returned an empty answer");
+  return text;
+}
+
+async function chatHuggingFace(
+  token: string,
+  model: string,
+  turns: ChatTurn[],
+  system: string,
+  signal: AbortSignal,
+): Promise<string> {
+  const res = await fetch("https://router.huggingface.co/v1/chat/completions", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    signal,
+    body: JSON.stringify({
+      model,
+      messages: [{ role: "system", content: system }, ...turns],
+      max_tokens: 900,
+      temperature: 0.8,
+      top_p: 0.95,
+    }),
+  });
+  if (!res.ok) throw new Error(await modelErrorDetail(res));
+  const data = (await res.json()) as { choices?: { message?: { content?: string } }[] };
+  const text = (data.choices?.[0]?.message?.content ?? "").trim();
+  if (!text) throw new Error("model returned an empty answer");
+  return text;
+}
+
+/* One conversational turn. history = the full local chat so far (oldest
+ * first, WITHOUT the welcome note and error bubbles — those are client-side
+ * only), concept = the report the chat is about (already sanitized above). */
+export async function aiChatTurn(
+  history: ChatTurn[],
+  concept: Record<string, unknown> | null,
+): Promise<{ ok: true; reply: string } | { ok: false; error: string }> {
+  const { key, provider, model } = aiConfigured();
+  if (!key || !provider) return { ok: false, error: "no-key" };
+
+  // Sanitize: keep only well-formed turns, cap each at 1500 chars and the
+  // whole history at the last 20 turns.
+  const turns = (Array.isArray(history) ? history : [])
+    .filter((t) => t && (t.role === "user" || t.role === "assistant") && typeof t.content === "string")
+    .map((t) => ({ role: t.role, content: t.content.trim().slice(0, 1500) }))
+    .filter((t) => t.content.length > 0)
+    .slice(-20) as ChatTurn[];
+
+  // Merge consecutive same-role turns: Gemini rejects non-alternating
+  // contents, and a failed bubble on the client can leave two user turns
+  // back to back. Also guarantee the exchange starts with the user.
+  const merged: ChatTurn[] = [];
+  for (const t of turns) {
+    const last = merged[merged.length - 1];
+    if (last && last.role === t.role) last.content = `${last.content}\n${t.content}`;
+    else merged.push({ ...t });
+  }
+  while (merged.length && merged[0].role !== "user") merged.shift();
+  if (!merged.length || merged[merged.length - 1].role !== "user") {
+    return { ok: false, error: "empty-message" };
+  }
+
+  const ctx = conceptContext(concept);
+  const system = ctx ? `${CHAT_SYSTEM_PROMPT}\n\n${ctx}` : CHAT_SYSTEM_PROMPT;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 30_000);
+  try {
+    const text =
+      provider === "google-gemini"
+        ? await chatGemini(key, model, merged, system, controller.signal)
+        : await chatHuggingFace(key, model, merged, system, controller.signal);
+    const reply = text.replace(/```[a-z]*\n?/gi, "").trim().slice(0, 4000);
+    if (!reply) return { ok: false, error: "model returned an empty answer" };
+    return { ok: true, reply };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "unknown error";
+    return { ok: false, error: /aborted|abort/i.test(msg) ? "model timed out after 30s" : msg.slice(0, 160) };
+  } finally {
+    clearTimeout(timer);
+  }
+}
