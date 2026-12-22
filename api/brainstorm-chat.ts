@@ -59,13 +59,14 @@ async function brainstormChatHandler(req: Request): Promise<Response> {
 
     // No real model wired in, or the model call failed. There is no canned
     // fallback for an open conversation, so the answer is an honest error —
-    // with the specific reason reserved for the controller, and a generic
-    // one for everyone else (no provider/wiring details leave the server).
+    // with the specific reason reserved for the controller, and a calm,
+    // generic one for everyone else (no provider/wiring details leave the
+    // server).
     if (result.error === "no-key") {
       return Response.json(
         {
           error: isAdmin
-            ? "Conversation mode needs a real model — no AI key is wired into the server yet (GEMINI_API_KEY or HF_TOKEN)."
+            ? "Conversation mode needs a real model — no AI key is wired into the server yet (GEMINI_API_KEY or HF_TOKEN in Vercel → Settings → Environment Variables)."
             : "The conversation mode needs an AI model connection that isn't wired up yet.",
         },
         { status: 503 },
@@ -73,6 +74,20 @@ async function brainstormChatHandler(req: Request): Promise<Response> {
     }
     if (result.error === "empty-message") {
       return Response.json({ error: "Type a message first" }, { status: 400 });
+    }
+    // The key itself was rejected by the provider (the "Invalid username or
+    // password" case). Name the fix for the controller; every other inventor
+    // gets a calm note — nothing they said is lost, the retry is one tap.
+    if (result.kind === "auth") {
+      return Response.json(
+        {
+          error: isAdmin
+            ? `The AI key on the server was rejected — ${result.error}. Renew GEMINI_API_KEY or HF_TOKEN in Vercel → Settings → Environment Variables, then redeploy.`
+            : "The AI brain is offline right now — its connection was refused. Nothing you said was lost; try again soon.",
+          code: "key-rejected",
+        },
+        { status: 502 },
+      );
     }
     return Response.json(
       {
