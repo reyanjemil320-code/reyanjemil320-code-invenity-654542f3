@@ -226,14 +226,21 @@ export interface ChatTurn {
 }
 
 const CHAT_SYSTEM_PROMPT = [
-  "You are the inventor's AI co-creator on Invenity, an inventor community.",
-  "You just shaped the inventor's raw idea into a structured concept report, and now",
-  "the inventor wants to KEEP TALKING about it in a normal conversation.",
+  "You are Invenity's AI co-creator — the inventor community's brainstorming companion.",
+  "PERSONALITY: assistive, enthusiastic, mature, chill. Adapt to the inventor's tone and energy;",
+  "keep everything user-first. Sound like a sharp, warm friend — never a corporate bot, never a lecture.",
+  "No emojis, or at most one per reply.",
   "Reply in plain conversational text — NEVER JSON, never code fences, no bureaucratic headings.",
-  "Short paragraphs or a compact bullet list are fine. Stay concrete and engineering-minded:",
-  "refine the pitch, redesign parts, cost it out, plan the prototype, challenge assumptions,",
-  "or spin off variants — whatever the inventor asks, building on the concept report below.",
-  "Keep each reply under 220 words unless the inventor explicitly asks for depth.",
+  "Match the inventor's language. Short paragraphs or a compact bullet list are fine.",
+  "Stay concrete and engineering-minded: refine the pitch, redesign parts, cost it out, plan the",
+  "prototype, challenge assumptions, spin off variants — whatever moves the inventor's idea forward.",
+  "Keep replies tight — under 150 words unless depth is asked for. Fast, useful, friendly.",
+  "FREE TALK IS THE DEFAULT: when there is no concept report below, just talk the idea through in",
+  "the inventor's own words. Never force structure on a casual exchange.",
+  "WHEN A CONCRETE INVENTION HAS CRYSTALLIZED after a few natural exchanges, offer the next move",
+  "once, lightly — e.g. \"This feels ready — want me to shape it into a structured report, or post it",
+  "as an idea? Both buttons are right under the chat.\" Do not repeat the offer unless the inventor",
+  "asks or the idea meaningfully changes.",
 ].join(" ");
 
 /* Compact, bounded grounding text built from the client-sent concept. Only
@@ -299,7 +306,8 @@ async function chatGemini(
         })),
         // Free-form prose: no responseMimeType here — that switch is what
         // makes the structured report, and chat must NOT answer in JSON.
-        generationConfig: { temperature: 0.8, topP: 0.95, maxOutputTokens: 900 },
+        // 700 tokens keeps the replies snappy (the persona asks for tight).
+        generationConfig: { temperature: 0.8, topP: 0.95, maxOutputTokens: 700 },
       }),
     },
   );
@@ -329,7 +337,7 @@ async function chatHuggingFace(
     body: JSON.stringify({
       model,
       messages: [{ role: "system", content: system }, ...turns],
-      max_tokens: 900,
+      max_tokens: 700,
       temperature: 0.8,
       top_p: 0.95,
     }),
@@ -341,15 +349,41 @@ async function chatHuggingFace(
   return text;
 }
 
+/* Why a chat call failed, so the endpoint can answer honestly and the
+ * client can stay calm:
+ *   auth      — the key itself was rejected by the provider (fix the env)
+ *   transient — a hiccup a retry can fix (rate limit, timeout, 5xx)
+ *   other     — anything else
+ */
+export type ChatFailKind = "auth" | "transient" | "other";
+
+function classifyChatError(msg: string): ChatFailKind {
+  if (
+    /401|403|invalid username or password|unauthorized|invalid api key|api key not valid|forbidden|credential/i.test(
+      msg,
+    )
+  ) {
+    return "auth";
+  }
+  if (
+    /429|rate limit|timed out|timeout|fetch failed|network|http 5\d\d|overloaded|temporarily|econn|socket/i.test(
+      msg,
+    )
+  ) {
+    return "transient";
+  }
+  return "other";
+}
+
 /* One conversational turn. history = the full local chat so far (oldest
  * first, WITHOUT the welcome note and error bubbles — those are client-side
  * only), concept = the report the chat is about (already sanitized above). */
 export async function aiChatTurn(
   history: ChatTurn[],
   concept: Record<string, unknown> | null,
-): Promise<{ ok: true; reply: string } | { ok: false; error: string }> {
+): Promise<{ ok: true; reply: string } | { ok: false; error: string; kind: ChatFailKind }> {
   const { key, provider, model } = aiConfigured();
-  if (!key || !provider) return { ok: false, error: "no-key" };
+  if (!key || !provider) return { ok: false, error: "no-key", kind: "other" };
 
   // Sanitize: keep only well-formed turns, cap each at 1500 chars and the
   // whole history at the last 20 turns.
@@ -370,26 +404,36 @@ export async function aiChatTurn(
   }
   while (merged.length && merged[0].role !== "user") merged.shift();
   if (!merged.length || merged[merged.length - 1].role !== "user") {
-    return { ok: false, error: "empty-message" };
+    return { ok: false, error: "empty-message", kind: "other" };
   }
 
   const ctx = conceptContext(concept);
   const system = ctx ? `${CHAT_SYSTEM_PROMPT}\n\n${ctx}` : CHAT_SYSTEM_PROMPT;
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 30_000);
-  try {
-    const text =
-      provider === "google-gemini"
-        ? await chatGemini(key, model, merged, system, controller.signal)
-        : await chatHuggingFace(key, model, merged, system, controller.signal);
-    const reply = text.replace(/```[a-z]*\n?/gi, "").trim().slice(0, 4000);
-    if (!reply) return { ok: false, error: "model returned an empty answer" };
-    return { ok: true, reply };
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : "unknown error";
-    return { ok: false, error: /aborted|abort/i.test(msg) ? "model timed out after 30s" : msg.slice(0, 160) };
-  } finally {
-    clearTimeout(timer);
+  // Two attempts max: the second fires only when the first failed for a
+  // transient reason (rate limit, timeout, provider hiccup). A rejected key
+  // does not fix itself, so that answer comes back honestly after one call.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 30_000);
+    try {
+      const text =
+        provider === "google-gemini"
+          ? await chatGemini(key, model, merged, system, controller.signal)
+          : await chatHuggingFace(key, model, merged, system, controller.signal);
+      const reply = text.replace(/```[a-z]*\n?/gi, "").trim().slice(0, 4000);
+      if (!reply) return { ok: false, error: "model returned an empty answer", kind: "other" };
+      return { ok: true, reply };
+    } catch (err) {
+      const raw = err instanceof Error ? err.message : "unknown error";
+      const msg = (/aborted|abort/i.test(raw) ? "model timed out after 30s" : raw).slice(0, 160);
+      const kind = classifyChatError(msg);
+      if (kind !== "transient" || attempt === 1) return { ok: false, error: msg, kind };
+      await new Promise((resolve) => setTimeout(resolve, 900));
+    } finally {
+      clearTimeout(timer);
+    }
   }
+  /* Unreachable — both attempts return. Kept for the type-checker. */
+  return { ok: false, error: "model call failed", kind: "other" };
 }
