@@ -778,3 +778,32 @@ export async function brainstormIdea(idea: string): Promise<BrainstormResult> {
     ai_error: disclosed ? (res.ai_error ?? null) : null,
   };
 }
+
+/* ---------- Brainstorm conversation: keep talking with the AI ----------
+ * The structured report is one shot; this keeps the conversation going in
+ * plain talk about that report. STATELESS: the whole local history goes to
+ * the server on every turn (oldest first, last turn = the newest message —
+ * or, after a failed call, the message that did not get an answer yet, so
+ * retrying just re-sends the same history). Nothing about the chat is
+ * stored server-side. The concept report rides along as grounding context.
+ * Which engine answered comes back on the admin response only — the same
+ * disclosure rule as the structured report. */
+
+export interface BrainstormChatTurn {
+  role: "user" | "assistant";
+  content: string;
+}
+
+export async function brainstormChat(
+  concept: BrainstormConcept | null,
+  messages: BrainstormChatTurn[],
+): Promise<{ reply: string; engine: "ai" | null }> {
+  // fetchAuth, not fetchJson: same reason as brainstormIdea — the auth must
+  // ride in the Bearer header or the endpoint answers 401 "Sign in first".
+  const res = await fetchAuth<{ reply: string; engine?: "ai" }>("/api/brainstorm-chat", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ concept, messages }),
+  });
+  return { reply: res.reply, engine: res.engine === "ai" ? "ai" : null };
+}

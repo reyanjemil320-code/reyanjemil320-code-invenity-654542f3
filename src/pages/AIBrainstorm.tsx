@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import { useAuth } from "@/hooks/useAuth";
 import {
-  Brain, CheckCircle2, CircleDot, Copy, Lightbulb, Loader2, Lock, PenLine,
-  RotateCcw, ArrowRight, ShieldCheck, Wrench,
+  Brain, CheckCircle2, CircleDot, Copy, Lightbulb, Loader2, Lock, MessageSquare,
+  PenLine, RotateCcw, ArrowRight, Send, ShieldCheck, Wrench,
 } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
@@ -13,7 +13,10 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { brainstormIdea, fetchAiStatus, type BrainstormConcept } from "@/lib/api";
+import {
+  brainstormIdea, brainstormChat, fetchAiStatus,
+  type BrainstormConcept, type BrainstormChatTurn,
+} from "@/lib/api";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 
@@ -88,6 +91,14 @@ export default function AIBrainstorm() {
   const [retypeOpen, setRetypeOpen] = useState(false);
   const [retypeText, setRetypeText] = useState("");
   const [retypeError, setRetypeError] = useState<string | null>(null);
+  // Conversation mode under the report: the report is one shot, this keeps
+  // the talk going. The history lives ONLY here in the page — every turn
+  // sends the whole local list to the server, so nothing is stored there.
+  const [chatTurns, setChatTurns] = useState<BrainstormChatTurn[]>([]);
+  const [chatInput, setChatInput] = useState("");
+  const [chatBusy, setChatBusy] = useState(false);
+  const [chatError, setChatError] = useState<string | null>(null);
+  const chatScrollRef = useRef<HTMLDivElement | null>(null);
 
   // Only the controller asks about the model wiring — the honest report
   // about the model is admin-only, and the endpoint 403s everyone else.
@@ -143,6 +154,12 @@ export default function AIBrainstorm() {
     };
   }, [isAdmin, concept]);
 
+  // Keep the newest bubble in view as the conversation grows.
+  useEffect(() => {
+    const el = chatScrollRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [chatTurns, chatBusy, chatError]);
+
   // Open to every signed-in inventor (the endpoint 401s guests too, so this
   // is convenience, not the enforcement). Only the honest report about the
   // model — engine/ai_error, the wiring hints — stays controller-only.
@@ -187,12 +204,46 @@ export default function AIBrainstorm() {
       setConcept(result.concept);
       setEngine(result.engine);
       setAiError(result.ai_error ?? null);
+      // A fresh report starts a fresh conversation.
+      setChatTurns([]);
+      setChatError(null);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "The brainstorm engine did not respond.");
     } finally {
       setLoading(false);
     }
   };
+
+  /* One conversational turn about the report. If the previous call failed,
+   * the unanswered user message is still the last turn — re-sending the
+   * history as-is IS the retry, so no duplicate gets appended. */
+  const sendChat = async () => {
+    if (chatBusy || !concept) return;
+    const text = chatInput.trim();
+    const turns = [...chatTurns];
+    if (text) {
+      turns.push({ role: "user", content: text.slice(0, 2000) });
+      setChatTurns(turns);
+      setChatInput("");
+    }
+    // Nothing to send: no new text, and the last turn is not an unanswered
+    // user message waiting for a reply.
+    if (!turns.length || turns[turns.length - 1].role !== "user") return;
+    setChatBusy(true);
+    setChatError(null);
+    try {
+      const res = await brainstormChat(concept, turns);
+      setChatTurns([...turns, { role: "assistant", content: res.reply }]);
+    } catch (err) {
+      setChatError(err instanceof Error ? err.message : "The assistant could not answer just now.");
+    } finally {
+      setChatBusy(false);
+    }
+  };
+  const canSend =
+    !chatBusy &&
+    (chatInput.trim().length > 0 ||
+      (chatTurns.length > 0 && chatTurns[chatTurns.length - 1].role === "user"));
 
   /** Admin handover: the whole concept prefills the post form directly,
    * the controller only adds pictures/details, and the published idea
@@ -515,12 +566,96 @@ export default function AIBrainstorm() {
                       <Button
                         variant="outline"
                         className="rounded-full"
-                        onClick={() => { setConcept(null); setInput(""); setAiError(null); setEngine(null); }}
+                        onClick={() => { setConcept(null); setInput(""); setAiError(null); setEngine(null); setChatTurns([]); setChatError(null); setChatInput(""); }}
                       >
                         <RotateCcw className="mr-2 h-4 w-4" /> Brainstorm another
                       </Button>
                     </div>
                   </div>
+                </Card>
+              </div>
+
+              {/* Conversation mode: keep talking about the report in plain
+                  talk. It lives inside the same protected surface as the
+                  report, so the view-only shield covers it too, and the
+                  history stays local — every turn ships the whole list to
+                  the stateless endpoint. */}
+              <div className="ai-report-body mt-6">
+                <Card className="glass-strong card-lift overflow-hidden p-0">
+                  <div className="border-b border-border/60 bg-gradient-hero p-5">
+                    <div className="flex items-center gap-3">
+                      <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-accent/40 bg-accent/10">
+                        <MessageSquare className="text-accent h-4 w-4" />
+                      </div>
+                      <div className="flex-1">
+                        <h3 className="gold-text font-semibold">Keep talking about this concept</h3>
+                        <p className="text-xs text-muted-foreground">
+                          The assistant knows the report above — refine the pitch, redesign parts, cost it, plan the prototype.
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                  <div
+                    ref={chatScrollRef}
+                    className="max-h-80 space-y-3 overflow-y-auto p-5"
+                  >
+                    {chatTurns.length === 0 && !chatBusy && !chatError && (
+                      <div className="rounded-2xl border border-border/60 bg-secondary/40 p-4 text-sm leading-relaxed text-muted-foreground">
+                        Ask anything about the report — "make the pitch punchier", "swap the
+                        battery for a supercapacitor", "what would a first prototype cost?".
+                        The conversation stays on this page and nothing about it is stored on
+                        the server.
+                      </div>
+                    )}
+                    {chatTurns.map((t, i) => (
+                      <div key={i} className={cn("flex", t.role === "user" ? "justify-end" : "justify-start")}>
+                        <div
+                          className={cn(
+                            "max-w-[85%] whitespace-pre-wrap rounded-2xl px-4 py-2.5 text-sm leading-relaxed",
+                            t.role === "user"
+                              ? "bg-gradient-primary text-primary-foreground"
+                              : "border border-border/60 bg-secondary/40 text-foreground",
+                          )}
+                        >
+                          {t.content}
+                        </div>
+                      </div>
+                    ))}
+                    {chatBusy && (
+                      <div className="flex justify-start">
+                        <div className="flex items-center gap-2 rounded-2xl border border-border/60 bg-secondary/40 px-4 py-2.5 text-sm text-muted-foreground">
+                          <Loader2 className="h-3.5 w-3.5 animate-spin text-accent" /> Thinking…
+                        </div>
+                      </div>
+                    )}
+                    {chatError && (
+                      <div className="rounded-2xl border border-destructive/40 bg-destructive/10 p-3 text-xs leading-relaxed text-destructive">
+                        {chatError} — send again to retry.
+                      </div>
+                    )}
+                  </div>
+                  <form
+                    onSubmit={(e) => { e.preventDefault(); void sendChat(); }}
+                    className="flex gap-2 border-t border-border/60 p-4"
+                  >
+                    <Input
+                      value={chatInput}
+                      onChange={(e) => setChatInput(e.target.value)}
+                      placeholder="Ask about parts, costs, the prototype plan…"
+                      className="rounded-2xl border-accent/25 bg-card/70"
+                      disabled={chatBusy}
+                      maxLength={2000}
+                    />
+                    <Button
+                      type="submit"
+                      size="icon"
+                      aria-label="Send"
+                      className="shrink-0 rounded-2xl bg-gradient-primary"
+                      disabled={!canSend}
+                    >
+                      {chatBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+                    </Button>
+                  </form>
                 </Card>
               </div>
 
