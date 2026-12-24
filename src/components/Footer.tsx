@@ -1,6 +1,17 @@
 import { Link } from "react-router-dom";
 import { LogoConstellation } from "./LogoConstellation";
-import { Github, Twitter, Mail } from "lucide-react";
+import { Instagram } from "lucide-react";
+
+/* TikTok has no icon in lucide-react, so the glyph ships inline — the same
+ * note shape the real app uses, drawn in one path. */
+function TikTokIcon({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden>
+      <path d="M19.59 6.69a4.83 4.83 0 0 1-3.57-1.55A4.87 4.87 0 0 1 14.5 1.5h-3.1v12.4a2.92 2.92 0 1 1-2.92-2.92c.3 0 .6.05.87.13V7.9a6.02 6.02 0 1 0 5.05 5.94V8.7a7.9 7.9 0 0 0 4.6 1.47V7.07c-.33.02-.66.03-1 .03-.44 0-.88-.03-1.31-.1z" />
+      <path d="M9.15 2.81a3.27 3.27 0 0 1-.06.62c-.01.07-.02.14-.04.21a3.26 3.26 0 0 1-.08.3 3.4 3.4 0 0 1-.1.3c-.02.05-.04.1-.06.15a3.24 3.24 0 0 1-.63.94l-.02.02a3.3 3.3 0 0 1-.47.41c-.05.04-.11.07-.16.11a3.31 3.31 0 0 1-.49.29c-.06.03-.11.05-.17.08a3.28 3.28 0 0 1-.54.2c-.04.01-.08.03-.12.04a3.28 3.28 0 0 1-.86.12v3.1a6.02 6.02 0 0 0 6.02 6.02V5.91a3.27 3.27 0 0 1-3.1-3.1z" opacity="0" />
+    </svg>
+  );
+}
 
 export function Footer() {
   return (
@@ -37,15 +48,10 @@ export function Footer() {
             <h4 className="mb-3 text-sm font-semibold uppercase tracking-wider">Connect</h4>
             <div className="flex gap-3">
               {[
-                // Live destinations — swap the Twitter handle / mailbox for the final
-                // ones once those accounts are provisioned (single source of truth).
-                { icon: Twitter, label: "Twitter", href: "https://x.com/invenity" },
-                {
-                  icon: Github,
-                  label: "GitHub",
-                  href: "https://github.com/reyanjemil320-code/reyanjemil320-code-invenity-654542f3",
-                },
-                { icon: Mail, label: "Email", href: "mailto:hello@invenity.com" },
+                // Live destinations — swap the handles for the final ones once
+                // those accounts are provisioned (single source of truth).
+                { icon: Instagram, label: "Instagram", href: "https://www.instagram.com/invenity" },
+                { icon: TikTokIcon, label: "TikTok", href: "https://www.tiktok.com/@invenity" },
               ].map(({ icon: Icon, label, href }) => (
                 <a
                   key={label}

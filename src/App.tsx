@@ -29,6 +29,21 @@ import NotFound from "./pages/NotFound";
 
 const queryClient = new QueryClient();
 
+/* The maker's mark. Fixed, faint, and never in the way — it rides on every
+ * page (pointer-events-none so it can't block a click by accident). */
+function RjaWatermark() {
+  return (
+    <div
+      aria-hidden
+      className="pointer-events-none fixed bottom-1.5 right-2.5 z-[70] select-none"
+    >
+      <span className="gold-text text-[10px] font-semibold tracking-wide opacity-50 drop-shadow">
+        developed by RJA
+      </span>
+    </div>
+  );
+}
+
 const App = () => (
   <QueryClientProvider client={queryClient}>
     <ThemeProvider defaultTheme="dark">
@@ -36,6 +51,7 @@ const App = () => (
         <TooltipProvider>
           <Toaster />
           <Sonner />
+          <RjaWatermark />
           <BrowserRouter>
             {/* MUST live inside <BrowserRouter>: the full-screen gate renders
                 <Logo/>, which calls useNavigate(). Mounted outside the Router

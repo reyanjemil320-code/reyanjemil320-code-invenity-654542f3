@@ -14,7 +14,7 @@ import { fetchInventions, fetchVotesTally, type Invention } from "@/lib/api";
  */
 
 const RANK_STYLE = [
-  { ring: "border-accent/70", chip: "bg-accent text-[hsl(228_60%_6%)]", glow: "shadow-[0_0_28px_-6px_hsl(42_96%_58%/0.8)]" },
+  { ring: "border-accent/70", chip: "bg-accent text-sl(228_60%_6%)]", glow: "shadow-[0_0_28px_-6px_hsl(42_96%_58%/0.8)]" },
   { ring: "border-foreground/25", chip: "bg-foreground/80 text-background", glow: "" },
   { ring: "border-primary/50", chip: "bg-primary text-white", glow: "" },
 ];
@@ -30,7 +30,7 @@ export default function Leaderboard() {
       .then(([items, votes]) => {
         if (!alive) return;
         setInventions(items);
-        setTally(votes);
+        setTally(votes.tally);
       })
       .catch(() => {})
       .finally(() => alive && setLoaded(true));
