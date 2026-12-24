@@ -208,9 +208,11 @@ export async function fetchInvention(id: string): Promise<InventionDetail> {
   return fetchJson<InventionDetail>(`/api/inventions-get?id=${encodeURIComponent(id)}`);
 }
 
-export async function fetchVotesTally(): Promise<Record<string, number>> {
-  const res = await fetchJson<{ tally: Record<string, number> }>("/api/votes-list");
-  return res.tally;
+export async function fetchVotesTally(): Promise<{ tally: Record<string, number>; mine: Array<[string, string]> }> {
+  // fetchAuth, not fetchJson: the server attaches the viewer's own votes
+  // ("mine") to the tally when a session is present, so the arena can rotate
+  // to matchups the viewer has not decided yet.
+  return fetchAuth("/api/votes-list");
 }
 
 export async function fetchProfile(): Promise<{ profile: ProfileData | null; counts: { inventions: number; votesCast: number }; email: string }> {
@@ -634,6 +636,57 @@ export async function fetchDmMessages(threadId: string): Promise<DmMessage[]> {
 
 export async function sendDmMessage(threadId: string, body: string): Promise<void> {
   await fetchAuth("/api/dms-send", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ thread_id: threadId, body }),
+  });
+}
+
+/* ---------- Group chats (inbox) ---------- */
+
+export interface GroupThread {
+  id: string;
+  name: string;
+  is_creator: boolean;
+  members: number;
+  last_body: string | null;
+  last_message_at: string | null;
+  created_at: string;
+}
+
+export async function fetchGroups(): Promise<GroupThread[]> {
+  const res = await fetchAuth<{ groups: GroupThread[] }>("/api/groups-list", { method: "POST" });
+  return res.groups ?? [];
+}
+
+export async function createGroup(name: string, memberIds: string[]): Promise<{ thread_id: string }> {
+  return fetchAuth<{ thread_id: string }>("/api/groups-create", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name, member_ids: memberIds }),
+  });
+}
+
+export interface GroupMessage {
+  id: string;
+  mine: boolean;
+  body: string;
+  created_at: string;
+  sender_id: string;
+  sender_name: string;
+  sender_avatar: string | null;
+}
+
+export async function fetchGroupMessages(threadId: string): Promise<GroupMessage[]> {
+  const res = await fetchAuth<{ messages: GroupMessage[] }>(
+    `/api/groups-messages?thread_id=${encodeURIComponent(threadId)}`,
+    { method: "POST" },
+  );
+  return res.messages ?? [];
+}
+
+export async function sendGroupMessage(threadId: string, body: string): Promise<void> {
+  await fetchAuth("/api/groups-send", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ thread_id: threadId, body }),
