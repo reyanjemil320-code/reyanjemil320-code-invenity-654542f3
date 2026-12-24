@@ -3,8 +3,8 @@ import { useNavigate, Link } from "react-router-dom";
 import { useAuth } from "@/hooks/useAuth";
 import {
   Banknote, Brain, Building2, CheckCircle2, ChevronDown, CircleDot, Copy, FileText, Globe,
-  Lightbulb, Loader2, Lock, MessageSquare, PenLine, Plus, RotateCcw, Rocket,
-  Send, ShieldCheck, Trash2, Wrench,
+  Lightbulb, Loader2, Lock, MessageSquare, PanelLeft, PanelLeftClose, PenLine, Plus,
+  RotateCcw, Rocket, Send, ShieldCheck, Trash2, Wrench,
 } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
@@ -50,6 +50,7 @@ interface BrainstormChatSession {
 const CHAT_KEY = "invenity:brainstorm-chats";
 const ACTIVE_KEY = "invenity:brainstorm-active";
 const HIST_KEY = "invenity:brainstorm-history-open";
+const SIDEBAR_KEY = "invenity:brainstorm-sidebar-open";
 const MAX_SESSIONS = 30;
 const MAX_TURNS = 80;
 
@@ -198,6 +199,9 @@ export default function AIBrainstorm() {
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [chatsLoaded, setChatsLoaded] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  // ChatGPT-style left rail on desktop: the chat list lives in its own
+  // sidebar that folds to a thin strip and remembers its state per user.
+  const [sidebarOpen, setSidebarOpen] = useState(true);
   const [chatInput, setChatInput] = useState("");
   const [chatBusy, setChatBusy] = useState(false);
   const [chatError, setChatError] = useState<string | null>(null);
@@ -251,6 +255,8 @@ export default function AIBrainstorm() {
     }
     try {
       setHistoryOpen(localStorage.getItem(`${HIST_KEY}:${uid}`) === "1");
+      const storedSidebar = localStorage.getItem(`${SIDEBAR_KEY}:${uid}`);
+      if (storedSidebar !== null) setSidebarOpen(storedSidebar === "1");
     } catch {
       /* default folded */
     }
@@ -425,6 +431,18 @@ export default function AIBrainstorm() {
     setHistoryOpen((v) => {
       try {
         localStorage.setItem(`${HIST_KEY}:${uid ?? ""}`, v ? "0" : "1");
+      } catch {
+        /* remembering is best-effort */
+      }
+      return !v;
+    });
+  };
+
+  /** Fold / unfold the ChatGPT-style left sidebar — remembered per user. */
+  const toggleSidebar = () => {
+    setSidebarOpen((v) => {
+      try {
+        localStorage.setItem(`${SIDEBAR_KEY}:${uid ?? ""}`, v ? "0" : "1");
       } catch {
         /* remembering is best-effort */
       }
@@ -680,12 +698,10 @@ export default function AIBrainstorm() {
       <Navbar />
       <main className="relative flex-1 px-4 py-8 md:px-6 md:py-12">
         <div className="bg-gradient-mesh pointer-events-none absolute inset-0 opacity-40" />
-        {/* One centered column: the chat is the main place — free talk
-            first, no structure forced. When the conversation is ready,
-            two taps turn it into the structured report below or post it
-            as an idea. */}
-        <div className="relative mx-auto w-full max-w-3xl space-y-8">
-          <Card className="glass-strong flex items-center gap-3 border-accent/30 p-4">
+        {/* Wide stage: the chat + its ChatGPT-style sidebar share the width;
+            the header cards and the report stay centered at their own width. */}
+        <div className="relative mx-auto w-full max-w-6xl space-y-8">
+          <Card className="glass-strong mx-auto flex max-w-3xl items-center gap-3 border-accent/30 p-4">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-accent/40 bg-accent/10">
               <Brain className="text-accent h-5 w-5" />
             </div>
@@ -711,7 +727,7 @@ export default function AIBrainstorm() {
           {/* Server wiring hints are for the controller (admin) only —
               inventors just use the engine, whatever is under the hood. */}
           {isAdmin && aiStatus && !aiStatus.configured && (
-            <Card className="border-border/60 p-3 text-xs text-muted-foreground">
+            <Card className="mx-auto max-w-3xl border-border/60 p-3 text-xs text-muted-foreground">
               The built-in engine shapes ideas offline. To plug in a real model, set{" "}
               <code className="rounded bg-secondary/60 px-1 py-0.5 text-[11px]">GEMINI_API_KEY</code> or{" "}
               <code className="rounded bg-secondary/60 px-1 py-0.5 text-[11px]">HF_TOKEN</code> in Vercel →
@@ -723,7 +739,7 @@ export default function AIBrainstorm() {
           {/* The honest model-status report — controller eyes only. Regular
               inventors get the draft either way, without the plumbing talk. */}
           {isAdmin && aiStatus?.configured && concept && !loading && engine === "template" && (
-            <Card className="border-warning/40 bg-warning/5 p-3 text-xs text-warning">
+            <Card className="mx-auto max-w-3xl border-warning/40 bg-warning/5 p-3 text-xs text-warning">
               <span className="font-semibold">Honest report:</span> the key is connected
               ({aiStatus.model}), but the model call failed just now
               {aiError ? <> — <span className="opacity-80">{aiError}</span></> : null}. This draft came
@@ -740,14 +756,134 @@ export default function AIBrainstorm() {
               screenshot); the conversation prints nothing and blurs with
               the shield. */}
           <div
-            className={cn("min-w-0", !isAdmin && blurred && "pointer-events-none blur-md")}
+            className={cn(
+              "flex min-w-0 items-stretch gap-4",
+              !isAdmin && blurred && "pointer-events-none blur-md",
+            )}
             onCopy={guard}
             onCut={guard}
             onContextMenu={guard}
           >
+            {/* The ChatGPT-style left rail: every chat one tap away, folding
+                to a thin strip when hidden. Desktop only — the phone keeps
+                the in-card collapsible list. */}
+            <aside
+              className={cn(
+                "hidden shrink-0 lg:block",
+                sidebarOpen ? "w-64" : "w-[3.25rem]",
+              )}
+            >
+              {sidebarOpen ? (
+                <Card className="glass-strong flex h-full flex-col overflow-hidden p-0">
+                  <div className="flex shrink-0 items-center gap-2 border-b border-border/60 bg-gradient-hero p-3">
+                    <MessageSquare className="text-accent h-4 w-4 shrink-0" />
+                    <p className="gold-text min-w-0 flex-1 text-[10px] font-bold uppercase tracking-[0.18em]">
+                      Your chats
+                    </p>
+                    <button
+                      type="button"
+                      onClick={toggleSidebar}
+                      aria-label="Hide the chat list"
+                      className="shrink-0 rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-secondary/60 hover:text-accent"
+                    >
+                      <PanelLeftClose className="h-4 w-4" />
+                    </button>
+                  </div>
+                  <div className="shrink-0 p-3">
+                    <Button
+                      onClick={() => startSession(concept)}
+                      size="sm"
+                      aria-label="New chat"
+                      className="w-full rounded-full bg-gradient-primary"
+                      disabled={chatBusy}
+                    >
+                      <Plus className="mr-1 h-3.5 w-3.5" /> New chat
+                    </Button>
+                  </div>
+                  <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto px-3 pb-3">
+                    {sortedSessions.map((s) => (
+                      <div
+                        key={s.id}
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => openSession(s.id)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            openSession(s.id);
+                          }
+                        }}
+                        className={cn(
+                          "group flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2 text-left transition-colors",
+                          s.id === activeSessionId
+                            ? "border-accent/50 bg-accent/10"
+                            : "border-border/50 bg-card/50 hover:border-accent/30 hover:bg-secondary/60",
+                        )}
+                      >
+                        <div className="min-w-0 flex-1">
+                          <p className={cn(
+                            "truncate text-xs font-medium",
+                            s.id === activeSessionId ? "text-accent" : "text-foreground",
+                          )}>
+                            {s.title}
+                          </p>
+                          <p className="text-[10px] text-muted-foreground">
+                            {new Date(s.updatedAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
+                            {" · "}
+                            {s.turns.length} {s.turns.length === 1 ? "message" : "messages"}
+                            {s.concept ? "" : " · free talk"}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          aria-label={`Delete ${s.title}`}
+                          className="shrink-0 rounded-md p-1 text-muted-foreground opacity-50 transition-opacity hover:bg-destructive/10 hover:text-destructive hover:opacity-100"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            deleteSession(s.id);
+                          }}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </Card>
+              ) : (
+                <div className="flex flex-col items-center gap-2 rounded-2xl border border-border/60 bg-card/50 py-3">
+                  <button
+                    type="button"
+                    onClick={toggleSidebar}
+                    aria-label="Show the chat list"
+                    className="rounded-lg p-2 text-muted-foreground transition-colors hover:bg-secondary/60 hover:text-accent"
+                  >
+                    <PanelLeft className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => startSession(concept)}
+                    aria-label="New chat"
+                    disabled={chatBusy}
+                    className="rounded-lg p-2 text-muted-foreground transition-colors hover:bg-secondary/60 hover:text-accent disabled:opacity-50"
+                  >
+                    <Plus className="h-4 w-4" />
+                  </button>
+                </div>
+              )}
+            </aside>
+
+            <div className="min-w-0 flex-1">
             <Card className="glass-strong flex flex-col overflow-hidden p-0">
               <div className="shrink-0 border-b border-border/60 bg-gradient-hero p-4">
                 <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={toggleSidebar}
+                    aria-label="Toggle the chat list"
+                    className="hidden shrink-0 rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-secondary/60 hover:text-accent lg:block"
+                  >
+                    <PanelLeft className="h-4 w-4" />
+                  </button>
                   <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-accent/40 bg-accent/10">
                     <MessageSquare className="text-accent h-4 w-4" />
                   </div>
@@ -771,11 +907,12 @@ export default function AIBrainstorm() {
                 </div>
               </div>
 
-              {/* Previous chats — collapsible. Tap one to reopen it, report
-                  included. The header row carries the toggle; the folded
-                  state is remembered per user. */}
+              {/* Previous chats — collapsible (the phone's version of the
+                  sidebar; desktop uses the left rail). Tap one to reopen it,
+                  report included. The header row carries the toggle; the
+                  folded state is remembered per user. */}
               {sortedSessions.length > 0 && (
-                <div className="shrink-0 border-b border-border/60 bg-secondary/30">
+                <div className="shrink-0 border-b border-border/60 bg-secondary/30 lg:hidden">
                   <button
                     type="button"
                     onClick={toggleHistory}
@@ -968,10 +1105,11 @@ export default function AIBrainstorm() {
                 </Button>
               </form>
             </Card>
+            </div>
           </div>
 
           {loading && (
-            <Card className="glass-strong flex items-center justify-center gap-3 p-10 text-muted-foreground">
+            <Card className="glass-strong mx-auto flex max-w-3xl items-center justify-center gap-3 p-10 text-muted-foreground">
               <Loader2 className="h-5 w-5 animate-spin text-accent" />
               <span className="text-sm">Shaping your concept — problem, mechanism, components…</span>
             </Card>
@@ -981,7 +1119,7 @@ export default function AIBrainstorm() {
             <div
               ref={reportRef}
               className={cn(
-                "ai-protected relative",
+                "ai-protected relative mx-auto max-w-3xl",
                 !isAdmin && "select-none",
                 !isAdmin && blurred && "ai-blurred",
               )}
