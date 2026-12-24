@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { Flame, Loader2, Trophy, Vote, Crown } from "lucide-react";
+import { Flame, Loader2, Trophy, Vote, Crown, Shuffle, RotateCcw } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
 import { Badge } from "@/components/ui/badge";
@@ -16,13 +16,42 @@ type Matchup = {
   right: Invention;
 };
 
+/* Order-independent pair id — (A,B) and (B,A) are the same matchup. */
+function pairKey(a: string, b: string): string {
+  return [a, b].sort().join("|");
+}
+
+/* Every unvoted pair of the freshest inventions, shuffled so each visit
+ * serves the matchups in a different order. Capped so the session rotates
+ * through a reasonable number of battles. */
+function buildQueue(rows: Invention[], voted: Set<string>): Matchup[] {
+  const pairs: Matchup[] = [];
+  for (let i = 0; i < rows.length; i++) {
+    for (let j = i + 1; j < rows.length; j++) {
+      if (voted.has(pairKey(rows[i].id, rows[j].id))) continue;
+      pairs.push({ left: rows[i], right: rows[j] });
+    }
+  }
+  for (let i = pairs.length - 1; i > 0; i--) {
+    const k = Math.floor(Math.random() * (i + 1));
+    [pairs[i], pairs[k]] = [pairs[k], pairs[i]];
+  }
+  return pairs.slice(0, 50);
+}
+
 export default function SparkArena() {
   const { user } = useAuth();
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState<string | null>(null);
   const [inventions, setInventions] = useState<Invention[]>([]);
   const [tally, setTally] = useState<Record<string, number>>({});
-  const [matchIndex, setMatchIndex] = useState(0);
+  // The arena used to serve ONE fixed pair (0-1, 2-3, …) that never changed —
+  // with a handful of inventions nothing ever swapped and re-voting the same
+  // pair just hit "already voted". Now the queue is every unvoted pair,
+  // shuffled per visit, and each vote/skip advances to the next one.
+  const [queue, setQueue] = useState<Matchup[]>([]);
+  const [queuePos, setQueuePos] = useState(0);
+  const [votedPairs, setVotedPairs] = useState<Set<string>>(new Set());
 
   const load = async () => {
     setLoading(true);
@@ -32,7 +61,11 @@ export default function SparkArena() {
         fetchVotesTally(),
       ]);
       setInventions(rows);
-      setTally(votes);
+      setTally(votes.tally);
+      const voted = new Set<string>((votes.mine ?? []).flatMap(([a, b]) => [pairKey(a, b)]));
+      setVotedPairs(voted);
+      setQueue(buildQueue(rows, voted));
+      setQueuePos(0);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not load the arena.");
       setInventions([]);
@@ -45,14 +78,6 @@ export default function SparkArena() {
     void load();
   }, []);
 
-  const matchups = useMemo<Matchup[]>(() => {
-    const items: Matchup[] = [];
-    for (let i = 0; i < inventions.length - 1; i += 2) {
-      items.push({ left: inventions[i], right: inventions[i + 1] });
-    }
-    return items;
-  }, [inventions]);
-
   const leaderboard = useMemo(() => {
     return [...inventions]
       .map((item) => ({ item, score: tally[item.id] ?? 0 }))
@@ -60,7 +85,24 @@ export default function SparkArena() {
       .slice(0, 8);
   }, [inventions, tally]);
 
-  const activeMatch = matchups[matchIndex] ?? null;
+  const activeMatch = queue[queuePos] ?? null;
+
+  /** Move to the next unvoted pair, re-shuffling if the current queue ran
+   *  dry but fresh candidates exist (e.g. the vote just landed). */
+  const advance = (voted: Set<string>, rows: Invention[]) => {
+    const nextPos = queuePos + 1;
+    if (nextPos < queue.length) {
+      setQueuePos(nextPos);
+      return;
+    }
+    const refreshed = buildQueue(rows, voted);
+    if (refreshed.length > 0) {
+      setQueue(refreshed);
+      setQueuePos(0);
+    } else {
+      setQueuePos(nextPos); // park past the end — the "all done" panel shows
+    }
+  };
 
   const castVote = async (winner: Invention, loser: Invention) => {
     if (!user) {
@@ -76,12 +118,39 @@ export default function SparkArena() {
         body: JSON.stringify({ invention_id: winner.id, opponent_id: loser.id }),
       });
       setTally((prev) => ({ ...prev, [winner.id]: (prev[winner.id] ?? 0) + 1 }));
-      setMatchIndex((prev) => (matchups.length > 1 ? (prev + 1) % matchups.length : 0));
+      const nextVoted = new Set(votedPairs);
+      nextVoted.add(pairKey(winner.id, loser.id));
+      setVotedPairs(nextVoted);
+      advance(nextVoted, inventions);
       toast.success("Vote counted.");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not record the vote.");
+      const message = err instanceof Error ? err.message : "Could not record the vote.";
+      if (/already voted/i.test(message)) {
+        // This pair was decided before — mark it and swap to the next one
+        // instead of making the inventor feel stuck.
+        const nextVoted = new Set(votedPairs);
+        nextVoted.add(pairKey(winner.id, loser.id));
+        setVotedPairs(nextVoted);
+        advance(nextVoted, inventions);
+        toast.info("You already decided this pair — here's the next matchup.");
+      } else {
+        toast.error(message);
+      }
     } finally {
       setSubmitting(null);
+    }
+  };
+
+  /** Skip without voting — the pair stays available for later. */
+  const skipMatch = () => {
+    if (submitting) return;
+    const nextPos = queuePos + 1;
+    if (nextPos < queue.length) {
+      setQueuePos(nextPos);
+    } else {
+      const reshuffled = buildQueue(inventions, votedPairs);
+      setQueue(reshuffled);
+      setQueuePos(0);
     }
   };
 
@@ -106,6 +175,17 @@ export default function SparkArena() {
               <div className="mb-6 flex items-center gap-3">
                 <Flame className="text-accent h-5 w-5" />
                 <h2 className="text-2xl font-bold">Current matchup</h2>
+                {activeMatch && (
+                  <Button
+                    onClick={skipMatch}
+                    size="sm"
+                    variant="outline"
+                    className="ml-auto rounded-full border-border/60 hover:border-accent/50 hover:text-accent"
+                    aria-label="Skip this matchup"
+                  >
+                    <Shuffle className="mr-1.5 h-3.5 w-3.5" /> Swap matchup
+                  </Button>
+                )}
               </div>
 
               {loading ? (
@@ -114,14 +194,27 @@ export default function SparkArena() {
                   <Skeleton className="h-[360px] rounded-[1.5rem]" />
                 </div>
               ) : !activeMatch ? (
-                <div className="rounded-[1.5rem] border border-border/60 p-10 text-center">
-                  <Vote className="text-accent mx-auto h-12 w-12" />
-                  <h3 className="mt-4 text-xl font-bold">Need more inventions</h3>
-                  <p className="mt-2 text-muted-foreground">Post at least two inventions to start voting battles.</p>
-                  <Button asChild className="btn-shine mt-6 rounded-full bg-gradient-primary">
-                    <Link to="/post">Post an invention</Link>
-                  </Button>
-                </div>
+                inventions.length < 2 ? (
+                  <div className="rounded-[1.5rem] border border-border/60 p-10 text-center">
+                    <Vote className="text-accent mx-auto h-12 w-12" />
+                    <h3 className="mt-4 text-xl font-bold">Need more inventions</h3>
+                    <p className="mt-2 text-muted-foreground">Post at least two inventions to start voting battles.</p>
+                    <Button asChild className="btn-shine mt-6 rounded-full bg-gradient-primary">
+                      <Link to="/post">Post an invention</Link>
+                    </Button>
+                  </div>
+                ) : (
+                  <div className="rounded-[1.5rem] border border-border/60 p-10 text-center">
+                    <Trophy className="text-accent mx-auto h-12 w-12" />
+                    <h3 className="mt-4 text-xl font-bold">You've called every matchup</h3>
+                    <p className="mt-2 text-muted-foreground">
+                      Every pair on the board has your verdict. Post new inventions or check back after the next upload.
+                    </p>
+                    <Button onClick={() => void load()} variant="outline" className="mt-6 rounded-full border-accent/40 hover:border-accent hover:text-accent">
+                      <RotateCcw className="mr-2 h-4 w-4" /> Refresh the arena
+                    </Button>
+                  </div>
+                )
               ) : (
                 <div className="relative grid gap-4 lg:grid-cols-2 lg:items-stretch">
                   <div className="pointer-events-none absolute left-1/2 top-1/2 z-10 hidden -translate-x-1/2 -translate-y-1/2 lg:block">
