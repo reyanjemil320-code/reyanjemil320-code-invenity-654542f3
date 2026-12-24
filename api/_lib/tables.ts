@@ -18,14 +18,16 @@ let ensured: Promise<void> | null = null;
 // Bump when the DDL inside run() changes — that is what triggers the
 // migrations to run again on the next cold start.
 //
-// 2026-12-21.1 — CRITICAL bump: the `network_posts.video_url` ALTER below was
-// added while the DB was already stamped 2026-12-17.1, so the fast path kept
-// skipping it and EVERY network post died with
-// "table network_posts has no column named video_url". Bumping the version
-// forces the guarded ALTERs (and the new spark_comments table) to run once on
-// the existing database. All statements here stay idempotent, so the re-run
-// is safe.
-const SCHEMA_VERSION = "2026-12-21.1";
+// 2026-12-24.1 — the FK-fix release. The first Turso database was bootstrapped
+// from the v1 schema, which declared PRAGMA foreign_keys = ON and foreign keys
+// on post_likes/post_comments/follows/profiles/sessions/inventions → users(id)
+// and → posts(id). The app has since moved feed posts to network_posts (the
+// old posts table is dead), so every like insert died with
+// "SQLITE_CONSTRAINT: SQLite error: FOREIGN KEY constraint failed" — and no
+// API-key swap can fix that. The FK sanitizer below rebuilds those child
+// tables without their foreign-key clauses, keeping the data. Also adds the
+// group-chat tables (groups in the inbox).
+const SCHEMA_VERSION = "2026-12-24.1";
 
 // The admin controller account. It is a REAL users row (email `admin`)
 // with the admin role. The seed password comes from the ADMIN_DEFAULT_PASSWORD
@@ -38,7 +40,113 @@ export function adminDefaultPassword(): string {
   return process.env.ADMIN_DEFAULT_PASSWORD || "12345678";
 }
 
+// ---------------------------------------------------------------------------
+// The FK sanitizer. The live database carries foreign keys from the v1 schema
+// (PRAGMA foreign_keys = ON, child tables → users(id) / posts(id)). The app no
+// longer writes the old posts table, so any child row pointing at network_posts
+// ids violates the stale posts FK — the exact "FOREIGN KEY constraint failed"
+// the like button kept reporting. The sanitizer rebuilds affected child tables
+// without FK clauses, keeping every row. Tables that OTHER tables reference
+// (users, posts, reels, inventions) are never rebuilt — dropping a parent
+// would cascade. Runs once per schema-version bump, before the CREATE/ALTER
+// steps below, so indexes and columns are applied to the rebuilt tables.
+// ---------------------------------------------------------------------------
+const FK_SANITIZER_TABLES = [
+  "post_likes", "post_comments", "follows", "profiles", "sessions",
+  "email_tokens", "votes", "notifications", "dm_threads", "chat_threads",
+  "chat_messages", "spark_likes", "spark_comments", "tech_requests",
+  "group_threads", "group_members", "group_messages",
+] as const;
+
+async function rebuildWithoutForeignKeys(db: Client, table: string): Promise<void> {
+  const ddlRes = await db.execute({
+    sql: "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ? LIMIT 1",
+    args: [table],
+  });
+  const ddl = String((ddlRes.rows[0] as { sql?: string } | undefined)?.sql ?? "");
+  if (!ddl) return;
+
+  // Strip every foreign-key clause from the DDL. Table-level clauses first
+  // (they CONTAIN the word REFERENCES, so inline stripping must come second),
+  // then the inline "REFERENCES x(id) ON DELETE CASCADE" after a column, then
+  // clean up any comma left dangling before the closing paren.
+  const refTail =
+    "(\\s*\\([^)]*\\))?" +
+    "((\\s+ON\\s+(DELETE|UPDATE)\\s+(CASCADE|RESTRICT|SET\\s+NULL|SET\\s+DEFAULT|NO\\s+ACTION))|\\s+MATCH\\s+\\w+)*";
+  const stripped = ddl
+    .replace(
+      new RegExp(
+        ",?\\s*(CONSTRAINT\\s+[\"'`]?[\\w]+[\"'`]?\\s+)?FOREIGN\\s+KEY\\s*\\([^)]*\\)\\s*REFERENCES\\s+[\"'`]?[\\w]+[\"'`]?" + refTail,
+        "gi",
+      ),
+      " ",
+    )
+    .replace(new RegExp("\\s*REFERENCES\\s+[\"'`]?[\\w]+[\"'`]?" + refTail, "gi"), " ")
+    .replace(/,\s*\)/g, ")");
+  if (/REFERENCES|FOREIGN\s+KEY/i.test(stripped)) {
+    // unrecognized DDL shape — leave the table alone rather than corrupt it
+    console.error(`fk-sanitizer: "${table}" has an unrecognized DDL shape; skipping rebuild`);
+    return;
+  }
+
+  const work = `${table}__fkfix`;
+  const createSql = stripped.replace(
+    /CREATE\s+TABLE\s+(IF\s+NOT\s+EXISTS\s+)?(["'`]?)(\w+)\2/i,
+    `CREATE TABLE ${work}`,
+  );
+
+  const info = await db.execute({ sql: `PRAGMA table_info(${table})` });
+  const cols = info.rows.map((r) => String((r as { name: string }).name));
+  if (cols.length === 0) return;
+
+  await db.execute({ sql: `DROP TABLE IF EXISTS ${work}` });
+  await db.execute(createSql);
+  // Copy the rows column-by-column (intersection of both shapes).
+  const list = cols.join(", ");
+  await db.execute({ sql: `INSERT INTO ${work} (${list}) SELECT ${list} FROM ${table}` });
+  await db.execute({ sql: `DROP TABLE ${table}` });
+  await db.execute({ sql: `ALTER TABLE ${work} RENAME TO ${table}` });
+}
+
+async function sanitizeForeignKeys(db: Client): Promise<void> {
+  // Which tables do OTHER tables reference? Rebuilding a parent would
+  // cascade-drop child rows, so parents are always skipped.
+  const parents = new Set<string>();
+  for (const t of FK_SANITIZER_TABLES) {
+    try {
+      const res = await db.execute({
+        sql: "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ? LIMIT 1",
+        args: [t],
+      });
+      const sqlText = String((res.rows[0] as { sql?: string } | undefined)?.sql ?? "");
+      for (const m of sqlText.matchAll(/REFERENCES\s+["'`]?(\w+)/gi)) {
+        if (m[1]) parents.add(m[1].toLowerCase());
+      }
+    } catch {
+      /* introspection failure — leave that table alone */
+    }
+  }
+  for (const t of FK_SANITIZER_TABLES) {
+    if (parents.has(t.toLowerCase())) continue;
+    try {
+      const res = await db.execute({
+        sql: "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ? LIMIT 1",
+        args: [t],
+      });
+      const sqlText = String((res.rows[0] as { sql?: string } | undefined)?.sql ?? "");
+      if (!sqlText || !/REFERENCES|FOREIGN\s+KEY/i.test(sqlText)) continue; // missing or already clean
+      await rebuildWithoutForeignKeys(db, t);
+    } catch {
+      /* best-effort: a table that resists the rebuild keeps its old shape */
+    }
+  }
+}
+
 async function run(db: Client): Promise<void> {
+  // FK SANITIZER FIRST — strip the stale foreign keys BEFORE the CREATE/ALTER
+  // steps, so the indexes and columns below land on the rebuilt tables.
+  await sanitizeForeignKeys(db);
+
   // FAST PATH — one round-trip when this deployment already bootstrapped
   // the schema at the current version. Everything below (CREATE TABLE,
   // ALTER, admin seed) can be skipped entirely.
@@ -193,6 +301,42 @@ async function run(db: Client): Promise<void> {
       UNIQUE(user_id, invention_id, opponent_id)
     )
   `);
+
+  // Group chats: the inbox lets members create named groups from their
+  // connections; any member can talk, everyone sees the same stream.
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS group_threads (
+      id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
+      name TEXT NOT NULL,
+      creator_id TEXT NOT NULL,
+      last_message_at TEXT,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    )
+  `);
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS group_members (
+      id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
+      thread_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+      UNIQUE(thread_id, user_id)
+    )
+  `);
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS group_messages (
+      id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
+      thread_id TEXT NOT NULL,
+      sender_id TEXT NOT NULL,
+      body TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    )
+  `);
+  try {
+    await db.execute("CREATE INDEX IF NOT EXISTS idx_group_messages_thread ON group_messages (thread_id, created_at)");
+    await db.execute("CREATE INDEX IF NOT EXISTS idx_group_members_user ON group_members (user_id)");
+  } catch {
+    /* index already exists */
+  }
 
   // extra profile columns used by the profile editor
   const profileCols = [
