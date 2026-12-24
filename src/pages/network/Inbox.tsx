@@ -15,7 +15,9 @@ import { MessageBody } from "@/components/network/MessageBody";
 import {
   decideTechRequest, fetchChatMessages, fetchChatThreads, fetchTechRequests,
   sendChatMessage, fetchFriends, openDm, fetchDmMessages, sendDmMessage,
+  fetchGroups, createGroup, fetchGroupMessages, sendGroupMessage,
   type ChatMessage, type ChatThread, type Friend, type DmMessage,
+  type GroupThread, type GroupMessage,
   type TechRequestIncoming, type TechRequestOutgoing,
 } from "@/lib/api";
 import { toast } from "sonner";
@@ -207,6 +209,120 @@ function ChatPanel({ thread, onBack }: { thread: ChatThread; onBack: () => void 
   );
 }
 
+/** Group chat panel — same shape as the DM panels, plus the sender's name
+ *  above every message that isn't yours (it's a crowd, not a duo). */
+function GroupPanel({ group, onBack }: { group: GroupThread; onBack: () => void }) {
+  const [messages, setMessages] = useState<GroupMessage[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [draft, setDraft] = useState("");
+  const [sending, setSending] = useState(false);
+  const bottomRef = useRef<HTMLDivElement>(null);
+
+  const load = useCallback(async () => {
+    try {
+      const list = await fetchGroupMessages(group.id);
+      setMessages(list);
+    } catch {
+      /* keep current messages on transient errors */
+    } finally {
+      setLoading(false);
+    }
+  }, [group.id]);
+
+  useEffect(() => {
+    setLoading(true);
+    void load();
+    const timer = window.setInterval(() => void load(), 5000);
+    return () => window.clearInterval(timer);
+  }, [load]);
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages.length]);
+
+  const submit = async () => {
+    const text = draft.trim();
+    if (!text || sending) return;
+    setSending(true);
+    try {
+      await sendGroupMessage(group.id, text);
+      setDraft("");
+      await load();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not send the message.");
+    } finally {
+      setSending(false);
+    }
+  };
+
+  return (
+    <div className="flex h-full flex-col">
+      <div className="mb-3 flex items-center gap-3">
+        <Button variant="ghost" size="icon" className="h-8 w-8 rounded-full" onClick={onBack} aria-label="Back to inbox">
+          <ArrowLeft className="h-4 w-4" />
+        </Button>
+        <div className="flex h-9 w-9 items-center justify-center rounded-full border border-accent/40 bg-accent/10">
+          <Users className="h-4 w-4 text-accent" />
+        </div>
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-sm font-semibold">{group.name}</p>
+          <p className="truncate text-xs text-muted-foreground">
+            Group chat · {group.members} member{group.members === 1 ? "" : "s"}
+            {group.is_creator ? " · created by you" : ""}
+          </p>
+        </div>
+      </div>
+
+      <Card className="glass-strong flex min-h-[50vh] flex-1 flex-col overflow-hidden p-0">
+        <div className="flex-1 space-y-3 overflow-y-auto p-4">
+          {loading ? (
+            <div className="flex items-center justify-center gap-3 py-10 text-muted-foreground">
+              <Loader2 className="h-4 w-4 animate-spin text-accent" /> Loading messages…
+            </div>
+          ) : messages.length === 0 ? (
+            <p className="py-10 text-center text-sm text-muted-foreground">
+              No messages yet — kick off the group with an idea.
+            </p>
+          ) : (
+            messages.map((m) => (
+              <div key={m.id} className={`flex ${m.mine ? "justify-end" : "justify-start"}`}>
+                <div
+                  className={`max-w-[80%] rounded-2xl px-4 py-2 text-sm ${
+                    m.mine
+                      ? "rounded-br-sm bg-gradient-primary text-primary-foreground"
+                      : "rounded-bl-sm border border-border/60 bg-secondary/60"
+                  }`}
+                >
+                  {!m.mine && (
+                    <p className="gold-text mb-0.5 text-[10px] font-bold">{m.sender_name}</p>
+                  )}
+                  <p className="break-words text-sm"><MessageBody body={m.body} /></p>
+                  <p className={`mt-1 text-[10px] ${m.mine ? "text-primary-foreground/70" : "text-muted-foreground"}`}>
+                    {new Date(m.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                  </p>
+                </div>
+              </div>
+            ))
+          )}
+          <div ref={bottomRef} />
+        </div>
+        <div className="flex items-center gap-2 border-t border-border/60 p-3">
+          <Input
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void submit(); } }}
+            placeholder={`Message ${group.name}…`}
+            className="rounded-full border-border/60"
+          />
+          <Button size="icon" className="shrink-0 rounded-full bg-gradient-primary" onClick={submit} disabled={sending || draft.trim().length === 0} aria-label="Send message">
+            {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+          </Button>
+        </div>
+      </Card>
+    </div>
+  );
+}
+
 function DmPanel({ friend, threadId, onBack }: { friend: Friend; threadId: string; onBack: () => void }) {
   const [messages, setMessages] = useState<DmMessage[]>([]);
   const [loading, setLoading] = useState(true);
@@ -329,19 +445,33 @@ export default function Inbox() {
   const [outgoing, setOutgoing] = useState<TechRequestOutgoing[]>([]);
   const [threads, setThreads] = useState<ChatThread[]>([]);
   const [friends, setFriends] = useState<Friend[]>([]);
+  const [groups, setGroups] = useState<GroupThread[]>([]);
   const [loading, setLoading] = useState(true);
   const [requestsTab, setRequestsTab] = useState<string>("incoming");
   const [dmWith, setDmWith] = useState<Friend | null>(null);
   const [dmThreadId, setDmThreadId] = useState<string | null>(null);
   const [dmOpening, setDmOpening] = useState(false);
+  // Group chats: pick a name, tick the members, create — the whole group
+  // lands in everyone's inbox with a bell notification.
+  const [groupOpen, setGroupOpen] = useState(false);
+  const [groupName, setGroupName] = useState("");
+  const [groupPicked, setGroupPicked] = useState<string[]>([]);
+  const [groupCreating, setGroupCreating] = useState(false);
+  const [activeGroup, setActiveGroup] = useState<GroupThread | null>(null);
 
   const load = useCallback(async () => {
     try {
-      const [reqs, chat, ppl] = await Promise.all([fetchTechRequests(), fetchChatThreads(), fetchFriends().catch(() => [])]);
+      const [reqs, chat, ppl, grps] = await Promise.all([
+        fetchTechRequests(),
+        fetchChatThreads(),
+        fetchFriends().catch(() => []),
+        fetchGroups().catch(() => []),
+      ]);
       setIncoming(reqs.incoming);
       setOutgoing(reqs.outgoing);
       setThreads(chat);
       setFriends(ppl);
+      setGroups(grps);
     } catch {
       /* transient */
     } finally {
@@ -395,10 +525,55 @@ export default function Inbox() {
     }
   };
 
+  const openGroup = (group: GroupThread) => {
+    setActiveGroup(group);
+  };
+
+  const toggleGroupPick = (id: string) => {
+    setGroupPicked((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
+  const submitCreateGroup = async () => {
+    if (groupCreating) return;
+    const name = groupName.trim();
+    if (!name) {
+      toast.error("Give the group a name first.");
+      return;
+    }
+    if (groupPicked.length === 0) {
+      toast.error("Pick at least one member to add.");
+      return;
+    }
+    setGroupCreating(true);
+    try {
+      const res = await createGroup(name, groupPicked);
+      toast.success(`Group "${name}" created — everyone got a bell.`);
+      setGroupOpen(false);
+      setGroupName("");
+      setGroupPicked([]);
+      await load();
+      const created = await fetchGroups();
+      const fresh = created.find((g) => g.id === res.thread_id) ?? null;
+      if (fresh) setActiveGroup(fresh);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not create the group.");
+    } finally {
+      setGroupCreating(false);
+    }
+  };
+
   if (dmWith && dmThreadId) {
     return (
       <div className="mx-auto w-full max-w-2xl px-4 py-6">
         <DmPanel friend={dmWith} threadId={dmThreadId} onBack={() => { setDmWith(null); setDmThreadId(null); }} />
+      </div>
+    );
+  }
+
+  if (activeGroup) {
+    return (
+      <div className="mx-auto w-full max-w-2xl px-4 py-6">
+        <GroupPanel group={activeGroup} onBack={() => setActiveGroup(null)} />
       </div>
     );
   }
@@ -522,6 +697,44 @@ export default function Inbox() {
           </TabsContent>
 
           <TabsContent value="chats" className="mt-5 space-y-3">
+            <div className="flex items-center justify-between gap-3">
+              <p className="text-xs text-muted-foreground">
+                Private chats open themselves; groups are yours to create.
+              </p>
+              <Button
+                size="sm"
+                variant="outline"
+                className="shrink-0 rounded-full border-accent/40 hover:border-accent hover:text-accent"
+                onClick={() => { setGroupOpen(true); setGroupPicked([]); }}
+              >
+                <Users className="mr-1.5 h-3.5 w-3.5" /> New group
+              </Button>
+            </div>
+
+            {groups.map((g) => (
+              <Card key={g.id} className="glass-strong card-lift p-0 transition-smooth hover:border-accent/40">
+                <button
+                  className="flex w-full items-center gap-3 p-4 text-left"
+                  onClick={() => openGroup(g)}
+                  data-cursor="Open the group"
+                >
+                  <div className="flex h-11 w-11 items-center justify-center rounded-full border border-accent/40 bg-accent/10">
+                    <Users className="h-4 w-4 text-accent" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2">
+                      <p className="truncate text-sm font-semibold">{g.name}</p>
+                      {g.is_creator && <Badge variant="outline" className="border-accent/40 text-[10px] text-accent">yours</Badge>}
+                    </div>
+                    <p className="truncate text-xs text-muted-foreground">
+                      {g.members} member{g.members === 1 ? "" : "s"} · {g.last_body ? (g.last_body.length > 44 ? `${g.last_body.slice(0, 44)}…` : g.last_body) : "No messages yet"}
+                    </p>
+                  </div>
+                  <ArrowUpRight className="h-4 w-4 shrink-0 text-accent" />
+                </button>
+              </Card>
+            ))}
+
             {threads.length === 0 ? (
               <Card className="glass-strong p-8 text-center">
                 <Send className="mx-auto mb-3 h-8 w-8 text-accent/70" />
@@ -561,6 +774,83 @@ export default function Inbox() {
             )}
           </TabsContent>
         </Tabs>
+      )}
+
+      {/* Create a group: name it, tick the members, everyone gets a bell. */}
+      {groupOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 p-4 backdrop-blur-sm"
+          onClick={() => setGroupOpen(false)}
+        >
+          <Card
+            className="glass-strong elegant-shadow relative flex max-h-[85vh] w-full max-w-md flex-col border-accent/30 p-6"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-1 flex items-center gap-2">
+              <Users className="text-accent h-5 w-5" />
+              <h3 className="gradient-text text-xl font-bold">Create a group</h3>
+            </div>
+            <p className="mb-4 text-sm leading-relaxed text-muted-foreground">
+              Name it, pick the members from your connections, and the group lands in everyone's inbox.
+            </p>
+            <Input
+              value={groupName}
+              onChange={(e) => setGroupName(e.target.value)}
+              placeholder="Group name — e.g. Garage inventors"
+              maxLength={80}
+              className="mb-3 rounded-xl border-accent/25 bg-card/70"
+            />
+            <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto pr-1">
+              {friends.length === 0 ? (
+                <p className="py-6 text-center text-sm text-muted-foreground">
+                  Your connections land here once people follow you. Follow members from
+                  <Link to="/network/explore" className="ml-1 text-accent underline">Explore</Link> and create groups after.
+                </p>
+              ) : (
+                friends.map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => toggleGroupPick(f.id)}
+                    className={`flex w-full items-center gap-3 rounded-xl border p-2.5 text-left transition-colors ${
+                      groupPicked.includes(f.id)
+                        ? "border-accent/60 bg-accent/10"
+                        : "border-border/50 hover:border-accent/30 hover:bg-secondary/50"
+                    }`}
+                  >
+                    <Avatar className="h-8 w-8 border border-accent/30">
+                      {f.avatar && <AvatarImage src={f.avatar} alt={f.name} />}
+                      <AvatarFallback className="bg-primary/10 text-[10px] font-bold text-primary">
+                        {f.name.slice(0, 1).toUpperCase()}
+                      </AvatarFallback>
+                    </Avatar>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-medium">{f.name}</span>
+                      {f.username && <span className="block truncate text-xs text-muted-foreground">@{f.username}</span>}
+                    </span>
+                    {groupPicked.includes(f.id) && <Check className="h-4 w-4 shrink-0 text-accent" />}
+                  </button>
+                ))
+              )}
+            </div>
+            <p className="mt-2 text-xs text-muted-foreground">
+              {groupPicked.length} member{groupPicked.length === 1 ? "" : "s"} picked
+            </p>
+            <div className="mt-4 flex justify-end gap-3">
+              <Button variant="outline" className="rounded-full" onClick={() => setGroupOpen(false)}>
+                Cancel
+              </Button>
+              <Button
+                onClick={() => void submitCreateGroup()}
+                disabled={groupCreating || friends.length === 0}
+                className="btn-shine rounded-full bg-gradient-primary"
+              >
+                {groupCreating ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Users className="mr-2 h-4 w-4" />}
+                Create group
+              </Button>
+            </div>
+          </Card>
+        </div>
       )}
     </div>
   );
