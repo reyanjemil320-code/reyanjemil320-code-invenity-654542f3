@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import { useAuth } from "@/hooks/useAuth";
 import {
-  Banknote, Brain, Building2, CheckCircle2, ChevronDown, CircleDot, Copy, FileText, Globe,
+  Banknote, Building2, CheckCircle2, ChevronDown, CircleDot, Copy, FileText, Globe,
   Lightbulb, Loader2, Lock, MessageSquare, PanelLeft, PanelLeftClose, PenLine, Plus,
   RotateCcw, Rocket, Send, ShieldCheck, Trash2, Wrench,
 } from "lucide-react";
@@ -331,8 +331,8 @@ export default function AIBrainstorm() {
     return () => {
       window.removeEventListener("blur", show);
       window.removeEventListener("focus", hide);
+      window.removeEventListener("visibilitychange", onVis);
       window.removeEventListener("keyup", onKey);
-      document.removeEventListener("visibilitychange", onVis);
     };
   }, [isAdmin, concept]);
 
@@ -698,32 +698,11 @@ export default function AIBrainstorm() {
       <Navbar />
       <main className="relative flex-1 px-4 py-8 md:px-6 md:py-12">
         <div className="bg-gradient-mesh pointer-events-none absolute inset-0 opacity-40" />
-        {/* Wide stage: the chat + its ChatGPT-style sidebar share the width;
-            the header cards and the report stay centered at their own width. */}
+        {/* Wide stage: the page opens straight onto the chat + its
+            ChatGPT-style sidebar — no banner above the conversation (it
+            used to push the input below the fold). Admin notices and the
+            report stay centered at their own width below. */}
         <div className="relative mx-auto w-full max-w-6xl space-y-8">
-          <Card className="glass-strong mx-auto flex max-w-3xl items-center gap-3 border-accent/30 p-4">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-accent/40 bg-accent/10">
-              <Brain className="text-accent h-5 w-5" />
-            </div>
-            <div className="flex-1">
-              <h2 className="gold-text font-semibold">AI Brainstorm</h2>
-              <p className="text-xs text-muted-foreground">Free talk first — structure it when you're ready</p>
-            </div>
-            {/* Whether a real model is wired in is part of the honest report
-                about the model — controller eyes only. */}
-            {isAdmin && aiStatus && (
-              <Badge
-                variant="outline"
-                className={aiStatus.configured
-                  ? "border-accent/50 bg-accent/10 text-accent"
-                  : "border-border/60 text-muted-foreground"}
-                title={aiStatus.configured ? aiStatus.model : undefined}
-              >
-                {aiStatus.configured ? "Model connected" : "Built-in engine"}
-              </Badge>
-            )}
-          </Card>
-
           {/* Server wiring hints are for the controller (admin) only —
               inventors just use the engine, whatever is under the hood. */}
           {isAdmin && aiStatus && !aiStatus.configured && (
@@ -895,6 +874,21 @@ export default function AIBrainstorm() {
                         : "Free talk — make it structured when it feels ready"}
                     </p>
                   </div>
+                  {/* Whether a real model is wired in is part of the honest
+                      report about the model — controller eyes only. The
+                      badge moved here from the retired banner card, so it
+                      stays out of the conversation's way. */}
+                  {isAdmin && aiStatus && (
+                    <Badge
+                      variant="outline"
+                      className={aiStatus.configured
+                        ? "hidden shrink-0 border-accent/50 bg-accent/10 text-accent sm:inline-flex"
+                        : "hidden shrink-0 border-border/60 text-muted-foreground sm:inline-flex"}
+                      title={aiStatus.configured ? aiStatus.model : undefined}
+                    >
+                      {aiStatus.configured ? "Model connected" : "Built-in engine"}
+                    </Badge>
+                  )}
                   <Button
                     onClick={() => startSession(concept)}
                     size="sm"
