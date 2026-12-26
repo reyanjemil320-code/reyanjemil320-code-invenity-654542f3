@@ -1,5 +1,43 @@
 # Why deploys fail at "Provisioning Integrations" — and the permanent fix
 
+## Quick path (2026-12-25): you already have a database on Turso
+
+Skip the background reading below if you just want it fixed. Five minutes:
+
+1. **Turso** (https://app.turso.io): open the database you want to keep
+   (or create a new one, e.g. `invenity`). Go to **Tokens → Create token**
+   and copy both the database URL (`libsql://<name>-<org>.turso.io`) and
+   the new token.
+2. **(Optional — keeps your existing members, inventions, posts and
+   sessions.)** Copy the data out of the old per-deployment database the
+   live site currently writes to (its URL is the `dpl-…` one under
+   "Status" below; create a token for that database too). Then run, from
+   the repo root:
+
+   ```bash
+   SOURCE_DB_URL="libsql://dpl-…aws-us-east-1.turso.io" \
+   SOURCE_DB_TOKEN="<old-database-token>" \
+   TARGET_DB_URL="libsql://<your-db>-<org>.turso.io" \
+   TARGET_DB_TOKEN="<your-token>" \
+   node scripts/migrate-turso.mjs
+   ```
+
+   The script copies every table + row (re-runnable, refuses `dpl-*`
+   targets). Skip this step only if a clean slate is fine: the schema and
+   the admin account re-bootstrap automatically on first boot, but old
+   accounts/posts are not carried over.
+3. **Vercel → Storage (or Settings → Integrations): disconnect the Turso
+   integration** (`database-violet-door`). This is what ends both the
+   "db reset after every push" behaviour and the per-deploy provisioning
+   failures. Delete any `TURSO_*` variables the integration injected if
+   they still exist afterwards.
+4. **Vercel → Settings → Environment Variables** (Production + Preview):
+   - `TURSO_DATABASE_URL` = `libsql://<your-db>-<org>.turso.io`
+   - `TURSO_AUTH_TOKEN` = `<your-token>`
+5. **Redeploy**, then check `GET /api/health` → it must report
+   `"scope": "permanent"` and `db: connected`. Done — the database no
+   longer resets on deploys.
+
 ## What is happening
 
 The Vercel project is connected to Turso through the **Vercel–Turso
