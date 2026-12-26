@@ -9,10 +9,16 @@ Skip the background reading below if you just want it fixed. Five minutes:
    and copy both the database URL (`libsql://<name>-<org>.turso.io`) and
    the new token.
 2. **(Optional — keeps your existing members, inventions, posts and
-   sessions.)** Copy the data out of the old per-deployment database the
-   live site currently writes to (its URL is the `dpl-…` one under
-   "Status" below; create a token for that database too). Then run, from
-   the repo root:
+   sessions.)** Copy the data out of the old per-deployment database(s).
+   Find them in the Turso console (https://app.turso.io) in your org's
+   database list: they are the ones whose URL starts with
+   `libsql://dpl-…` — the integration left one behind per deploy. Use the
+   one with the newest "Last update" time, or run the migration once for
+   each `dpl-` database (the script merges safely and is re-runnable).
+   Create a token for the source database too. **Do not** take the source
+   URL from Vercel's `TURSO_DATABASE_URL` any more: once step 4 is done,
+   that variable points at the permanent database, not at the old one.
+   Then run, from the repo root:
 
    ```bash
    SOURCE_DB_URL="libsql://dpl-…aws-us-east-1.turso.io" \
