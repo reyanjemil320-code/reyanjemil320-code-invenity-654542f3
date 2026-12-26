@@ -22,6 +22,12 @@ import { getSessionUser } from "./_lib/auth.js";
 import { ensureTables } from "./_lib/tables.js";
 import { aiChatTurn } from "./_lib/ai.js";
 
+// The chat engine may legitimately need up to ~60s (two model attempts of up
+// to 30s each plus a retry pause). Vercel's default 10s kill would eat the
+// honest error message and return a bare 502 to the inventor, so claim the
+// room explicitly instead.
+export const maxDuration = 60;
+
 async function brainstormChatHandler(req: Request): Promise<Response> {
   if (req.method !== "POST") {
     return Response.json({ error: "Method not allowed" }, { status: 405 });
