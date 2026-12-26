@@ -11,11 +11,17 @@ REM   1. Put this file in your repo folder
 REM      (the same folder as update.bat).
 REM   2. Edit the four CHANGE-ME values below.
 REM      - Turso console: https://app.turso.io
-REM      - SOURCE = the dpl-... database your site
-REM        writes to today. The full URL is also
-REM        visible in Vercel - Settings - Environment
-REM        Variables as TURSO_DATABASE_URL. In Turso,
-REM        open that database - Tokens - Create token.
+REM      - SOURCE = the OLD deployment database. In the
+REM        Turso console, open your org's database list:
+REM        it is a database whose URL starts with
+REM        libsql://dpl-... (there may be several - use
+REM        the one with the newest "Last update" time,
+REM        or run this file once for each dpl- database;
+REM        it merges safely). Open it - Tokens - Create
+REM        token, and copy the URL and the token.
+REM        NOTE: do NOT copy the SOURCE URL from Vercel
+REM        environment variables - TURSO_DATABASE_URL
+REM        there now points at your PERMANENT database.
 REM      - TARGET = your permanent database. Open it
 REM        - Tokens - Create token. Copy its URL too.
 REM   3. Double-click this file.
@@ -41,6 +47,16 @@ echo %TARGET_DB_URL% | findstr /C:"dpl-" >nul
 if not errorlevel 1 (
   echo   ERROR: TARGET_DB_URL starts with dpl- . That is the OLD deployment
   echo   database. TARGET must be your PERMANENT database, not the dpl one.
+  pause
+  exit /b 1
+)
+if /I "%SOURCE_DB_URL%"=="%TARGET_DB_URL%" (
+  echo   ERROR: SOURCE and TARGET are the same database - there is nothing
+  echo   to migrate. SOURCE must be the OLD dpl- database: in the Turso
+  echo   console ^(app.turso.io^) open your org's database list and pick the
+  echo   one whose URL starts with libsql://dpl- . It is NOT in Vercel's
+  echo   environment variables any more - TURSO_DATABASE_URL there now
+  echo   points at your permanent database.
   pause
   exit /b 1
 )
@@ -90,12 +106,15 @@ if errorlevel 1 (
   exit /b 1
 )
 echo.
-echo SUCCESS. Now finish the fix in Vercel (details in DB-FIX.md):
-echo   1. Vercel - Storage/Integrations: disconnect database-violet-door.
-echo   2. Vercel - Settings - Environment Variables (Production + Preview):
-echo        TURSO_DATABASE_URL = %TARGET_DB_URL%
-echo        TURSO_AUTH_TOKEN  = the TARGET token
-echo   3. Redeploy, then open /api/health - it must say "scope": "permanent".
+echo SUCCESS. The old data is now merged into your permanent database.
+echo   1. Refresh the site with Ctrl+F5 - Leaderboard / Browse / Feed
+echo      will show every inventor again.
+echo   2. More dpl- databases in the Turso console? Fill in the next one
+echo      and run this file again - merging is safe.
+echo   3. If https://YOUR-SITE.vercel.app/api/health does not yet say
+echo      "scope": "permanent", finish the Vercel steps in DB-FIX.md:
+echo      disconnect database-violet-door, set TURSO_DATABASE_URL /
+echo      TURSO_AUTH_TOKEN to this TARGET, then redeploy.
 echo.
 pause
 exit /b 0
