@@ -22,3 +22,7 @@ cd <repository-name>
 npm i
 npm run dev
 ```
+
+## Production
+
+Deployed on Vercel at https://invenity.vercel.app — every push to `main` triggers a production deploy automatically.
