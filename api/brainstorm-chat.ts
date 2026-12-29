@@ -72,7 +72,7 @@ async function brainstormChatHandler(req: Request): Promise<Response> {
       return Response.json(
         {
           error: isAdmin
-            ? "Conversation mode needs a real model — no AI key is wired into the server yet (GEMINI_API_KEY or HF_TOKEN in Vercel → Settings → Environment Variables)."
+            ? "Conversation mode needs a real model — no AI key is wired into the server yet (ZAI_API_KEY, GEMINI_API_KEY or HF_TOKEN in Vercel → Settings → Environment Variables)."
             : "The conversation mode needs an AI model connection that isn't wired up yet.",
         },
         { status: 503 },
@@ -88,7 +88,7 @@ async function brainstormChatHandler(req: Request): Promise<Response> {
       return Response.json(
         {
           error: isAdmin
-            ? `The AI key on the server was rejected — ${result.error}. Renew GEMINI_API_KEY or HF_TOKEN in Vercel → Settings → Environment Variables, then redeploy.`
+            ? `The AI key on the server was rejected — ${result.error}. Renew ZAI_API_KEY, GEMINI_API_KEY or HF_TOKEN in Vercel → Settings → Environment Variables, then redeploy.`
             : "The AI brain is offline right now — its connection was refused. Nothing you said was lost; try again soon.",
           code: "key-rejected",
         },

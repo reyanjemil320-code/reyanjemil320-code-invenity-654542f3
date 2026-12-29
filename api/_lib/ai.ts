@@ -7,11 +7,17 @@
 // Members wiring a Google Gemini key into the env (into HF_TOKEN, or better,
 // into GEMINI_API_KEY) got "model HTTP 401" every time.
 //
-// Now one key switches the whole site's brainstorm to a real model, and BOTH
-// providers work, detected by the key's shape:
-//   - Google Gemini:   key starts with "AIza" (or set GEMINI_API_KEY /
-//                      GOOGLE_API_KEY)  -> generativelanguage.googleapis.com
-//   - Hugging Face:    anything else (hf_...) -> router.huggingface.co
+// Now one key switches the whole site's brainstorm to a real model, and THREE
+// providers work:
+//   - Google Gemini:   GEMINI_API_KEY / GOOGLE_API_KEY (or any AIza… key in
+//                      the legacy slots) -> generativelanguage.googleapis.com
+//   - Z.ai GLM:        ZAI_API_KEY (aliases GLM_API_KEY / ZHIPUAI_API_KEY)
+//                      -> OpenAI-compatible chat completions at ZAI_API_BASE
+//                      (default https://api.z.ai/api/paas/v4; mainland
+//                      platform keys need ZAI_API_BASE=
+//                      https://open.bigmodel.cn/api/paas/v4)
+//   - Hugging Face:    HF_TOKEN / HUGGINGFACE_API_KEY / AI_API_KEY (or any
+//                      other key shape in the legacy slots) -> router.huggingface.co
 // The key lives only on the server; /api/ai-status exposes just the fact
 // that one is wired in, the provider label and the model name.
 // ---------------------------------------------------------------------------
@@ -21,24 +27,37 @@ const CATEGORIES = new Set([
   "agriculture", "health_tech", "ai_software", "transportation", "other",
 ]);
 
-export type AiProvider = "google-gemini" | "huggingface-router";
+export type AiProvider = "google-gemini" | "zai-glm" | "huggingface-router";
 
 function strTrim(v: unknown): string {
   return typeof v === "string" ? v.trim() : "";
 }
 
 export function aiConfigured(): { key: string | null; provider: AiProvider | null; model: string } {
-  // Gemini vars first, then the legacy slots — so a Gemini key pasted into
-  // HF_TOKEN (a member shortcut) still works through provider detection.
-  const raw =
-    strTrim(process.env.GEMINI_API_KEY) ||
-    strTrim(process.env.GOOGLE_API_KEY) ||
+  // Precedence: an explicitly named Z.ai var wins, then the Gemini vars, then
+  // the legacy slots — and shape detection keeps the member shortcuts working
+  // (a Gemini key pasted into HF_TOKEN still reaches Google, an hf_… token in
+  // GOOGLE_API_KEY still reaches the HF router).
+  const zaiRaw =
+    strTrim(process.env.ZAI_API_KEY) ||
+    strTrim(process.env.GLM_API_KEY) ||
+    strTrim(process.env.ZHIPUAI_API_KEY) ||
+    "";
+  const geminiRaw = strTrim(process.env.GEMINI_API_KEY) || strTrim(process.env.GOOGLE_API_KEY) || "";
+  const legacyRaw =
     strTrim(process.env.HF_TOKEN) ||
     strTrim(process.env.HUGGINGFACE_API_KEY) ||
     strTrim(process.env.AI_API_KEY) ||
     "";
+  const raw = zaiRaw || geminiRaw || legacyRaw;
   const key = raw || null;
-  const provider: AiProvider | null = key ? (/^AIza[0-9A-Za-z_-]{20,}$/.test(key) ? "google-gemini" : "huggingface-router") : null;
+  const provider: AiProvider | null = !key
+    ? null
+    : zaiRaw
+      ? "zai-glm"
+      : /^AIza[0-9A-Za-z_-]{20,}$/.test(key)
+        ? "google-gemini"
+        : "huggingface-router";
 
   const envModel = strTrim(process.env.AI_MODEL);
   let model: string;
@@ -46,6 +65,10 @@ export function aiConfigured(): { key: string | null; provider: AiProvider | nul
     model = envModel;
   } else if (provider === "google-gemini") {
     model = "gemini-2.0-flash";
+  } else if (provider === "zai-glm") {
+    // Free on the Z.ai platform; switch any time via AI_MODEL to another
+    // model name listed on the platform's models page.
+    model = "glm-4.5-flash";
   } else {
     // A 70B-class model produces genuinely useful engineering concepts; the
     // old 8B default answered in vague generalities.
@@ -160,6 +183,40 @@ async function fetchHuggingFace(token: string, model: string, idea: string, sign
   return text;
 }
 
+/* Z.ai (GLM) platform — OpenAI-compatible chat completions. The international
+ * endpoint is the default; mainland-platform keys (open.bigmodel.cn) must set
+ * ZAI_API_BASE=https://open.bigmodel.cn/api/paas/v4. Thinking mode is
+ * disabled explicitly: the hybrid GLM models otherwise spend the token
+ * budget on hidden reasoning, which can leave `content` empty and the
+ * inventor with an honest-but-useless "empty answer" error. */
+function zaiBase(): string {
+  return strTrim(process.env.ZAI_API_BASE) || "https://api.z.ai/api/paas/v4";
+}
+
+async function fetchZai(key: string, model: string, idea: string, signal: AbortSignal): Promise<string> {
+  const res = await fetch(`${zaiBase()}/chat/completions`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+    signal,
+    body: JSON.stringify({
+      model,
+      messages: [
+        { role: "system", content: SYSTEM_PROMPT },
+        { role: "user", content: userPrompt(idea) },
+      ],
+      max_tokens: 1400,
+      temperature: 0.9,
+      top_p: 0.95,
+      thinking: { type: "disabled" },
+    }),
+  });
+  if (!res.ok) throw new Error(await modelErrorDetail(res));
+  const data = (await res.json()) as { choices?: { message?: { content?: string } }[] };
+  const text = (data.choices?.[0]?.message?.content ?? "").trim();
+  if (!text) throw new Error("model returned an empty answer");
+  return text;
+}
+
 /* Ask the model for a strict JSON concept. Returns a result object that says
  * WHY it failed when it fails — the page must be able to tell the inventor
  * the model call went wrong instead of silently serving the template. */
@@ -175,7 +232,9 @@ export async function aiConcept(
     const text =
       provider === "google-gemini"
         ? await fetchGemini(key, model, idea, controller.signal)
-        : await fetchHuggingFace(key, model, idea, controller.signal);
+        : provider === "zai-glm"
+          ? await fetchZai(key, model, idea, controller.signal)
+          : await fetchHuggingFace(key, model, idea, controller.signal);
 
     const cleaned = text.replace(/```[a-z]*\n?/gi, "").trim();
     const start = cleaned.indexOf("{");
@@ -349,6 +408,33 @@ async function chatHuggingFace(
   return text;
 }
 
+async function chatZai(
+  key: string,
+  model: string,
+  turns: ChatTurn[],
+  system: string,
+  signal: AbortSignal,
+): Promise<string> {
+  const res = await fetch(`${zaiBase()}/chat/completions`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+    signal,
+    body: JSON.stringify({
+      model,
+      messages: [{ role: "system", content: system }, ...turns],
+      max_tokens: 700,
+      temperature: 0.8,
+      top_p: 0.95,
+      thinking: { type: "disabled" },
+    }),
+  });
+  if (!res.ok) throw new Error(await modelErrorDetail(res));
+  const data = (await res.json()) as { choices?: { message?: { content?: string } }[] };
+  const text = (data.choices?.[0]?.message?.content ?? "").trim();
+  if (!text) throw new Error("model returned an empty answer");
+  return text;
+}
+
 /* Why a chat call failed, so the endpoint can answer honestly and the
  * client can stay calm:
  *   auth      — the key itself was rejected by the provider (fix the env)
@@ -420,7 +506,9 @@ export async function aiChatTurn(
       const text =
         provider === "google-gemini"
           ? await chatGemini(key, model, merged, system, controller.signal)
-          : await chatHuggingFace(key, model, merged, system, controller.signal);
+          : provider === "zai-glm"
+            ? await chatZai(key, model, merged, system, controller.signal)
+            : await chatHuggingFace(key, model, merged, system, controller.signal);
       const reply = text.replace(/```[a-z]*\n?/gi, "").trim().slice(0, 4000);
       if (!reply) return { ok: false, error: "model returned an empty answer", kind: "other" };
       return { ok: true, reply };
