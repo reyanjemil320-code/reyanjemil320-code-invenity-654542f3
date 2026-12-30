@@ -26,3 +26,9 @@ npm run dev
 ## Production
 
 Deployed on Vercel at https://invenity.vercel.app — every push to `main` triggers a production deploy automatically.
+
+## AI Brainstorm (deployed 2025-12-30)
+
+- One shared AI engine: `api/_lib/ai.ts` — Z.ai GLM / Gemini / Hugging Face, one key per provider in Vercel env vars.
+- The structured report's sections are designed by the model itself; chat replies re-roll their phrasing every turn.
+- Per-inventor token metering: `GET /api/ai-usage`, ~2,000,000-token monthly limit (`AI_MONTHLY_TOKEN_LIMIT` to override), "limit reached — try again later" when it trips.
