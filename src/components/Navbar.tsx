@@ -172,6 +172,26 @@ export function Navbar() {
         </div>
       </div>
 
+      {/* One tap to your profile: a small account chip right under the bar,
+          on every page (the network section has its own rails, and the
+          profile page itself doesn't need a button to itself). Hidden while
+          the mobile menu is open so it never overlaps it. */}
+      {user && !inNetwork && !mobileOpen && location.pathname !== "/network/profile" && (
+        <Link
+          to="/network/profile"
+          aria-label="Your account — go to your profile"
+          className="absolute right-3 top-full z-40 mt-2 flex items-center gap-1.5 rounded-full border border-accent/30 bg-background/85 py-1 pl-1.5 pr-1.5 shadow-[0_10px_30px_-12px_hsl(0_0%_0%/0.6)] backdrop-blur-xl transition-smooth hover:border-accent/60 sm:pr-3"
+        >
+          <Avatar className="h-7 w-7 ring-1 ring-accent/50">
+            {user.avatar_url && <AvatarImage src={user.avatar_url} alt={(user.displayName || user.email)} />}
+            <AvatarFallback className="bg-primary/15 text-[10px] font-bold text-primary">
+              {(user.displayName || user.email || "?").charAt(0).toUpperCase()}
+            </AvatarFallback>
+          </Avatar>
+          <span className="hidden pr-1 text-xs font-semibold sm:inline">Account</span>
+        </Link>
+      )}
+
       {mobileOpen && !inNetwork && (
         <div className="border-t border-accent/15 bg-background/95 backdrop-blur-2xl md:hidden animate-fade-in">
           <nav className="flex flex-col gap-1 p-4">

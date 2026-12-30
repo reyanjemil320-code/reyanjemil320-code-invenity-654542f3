@@ -787,7 +787,38 @@ export async function fetchAiStatus(): Promise<{ configured: boolean; provider: 
   return fetchAuth("/api/ai-status");
 }
 
+/* The signed-in inventor's OWN AI usage for the current month — powers the
+   "AI usage" card on the profile page. The monthly limit is deliberately
+   enormous (2M tokens by default, AI_MONTHLY_TOKEN_LIMIT on the server); it
+   only trips after a runaway loop, and then the AI endpoints answer with a
+   calm "limit reached — try again later" until the month rolls over. */
+export interface AiUsage {
+  month: string;
+  used: number;
+  limit: number;
+  remaining: number;
+  pct: number;
+  limitReached: boolean;
+}
+
+export async function fetchAiUsage(): Promise<AiUsage> {
+  // fetchAuth, not fetchJson: same Bearer-token reason as fetchAiStatus.
+  const res = await fetchAuth<{ usage: AiUsage }>("/api/ai-usage");
+  return res.usage;
+}
+
 /* ---------- AI brainstorm ---------- */
+
+/* One section of the AI-designed report. The MODEL decides the headings and
+   what goes inside — the structure definition lives in api/_lib/ai.ts, and
+   the page renders whatever sections come back, so no two reports share a
+   pre-made form. Older/template drafts carry no sections and render the
+   fixed blocks instead. */
+export interface BrainstormSection {
+  heading: string;
+  intro: string;
+  points: string[];
+}
 
 export interface BrainstormConcept {
   headline: string;
@@ -801,6 +832,7 @@ export interface BrainstormConcept {
   challenges: string[];
   next_steps: string[];
   questions: string[];
+  sections?: BrainstormSection[];
 }
 
 export interface BrainstormResult {
