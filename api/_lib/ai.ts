@@ -20,6 +20,14 @@
 //                      other key shape in the legacy slots) -> router.huggingface.co
 // The key lives only on the server; /api/ai-status exposes just the fact
 // that one is wired in, the provider label and the model name.
+//
+// THE STRUCTURE IS THE MODEL'S OWN: the report prompt below asks the model
+// to design the report itself — its own section headings and content in
+// `sections` — while the fixed keys stay as the machine-readable core the
+// posting handover and the chat grounding build on. The web page renders
+// whatever sections the model returns, so two different ideas never produce
+// the same-looking report. The chat prompt carries a per-turn style seed so
+// replies never repeat the same wording either.
 // ---------------------------------------------------------------------------
 
 const CATEGORIES = new Set([
@@ -87,21 +95,41 @@ export function aiStatusPayload(): { configured: boolean; provider: string; mode
   };
 }
 
+/** Rough token estimate (≈4 chars per token) — prompt + answer. Good enough
+ * for a generous monthly usage meter without trusting every provider to
+ * report usage in the same shape. */
+export function estimateTokens(...parts: (string | null | undefined)[]): number {
+  const chars = parts.reduce((n, p) => n + (typeof p === "string" ? p.length : 0), 0);
+  return Math.ceil(chars / 4);
+}
+
 const SYSTEM_PROMPT = [
   "You are a product-engineering brainstorm assistant for an inventor community.",
-  "Answer with ONE JSON object, no prose, no code fences, with exactly these keys:",
-  "headline (short title), category (one of: clean_energy, biotech, infrastructure, consumer_goods, agriculture, health_tech, ai_software, transportation, other),",
+  "Answer with ONE JSON object, no prose, no code fences. You design the report's structure yourself —",
+  "the sections list is YOURS to shape for THIS idea, never a filled-in form.",
+  "Required core keys:",
+  "headline, category (one of: clean_energy, biotech, infrastructure, consumer_goods, agriculture, health_tech, ai_software, transportation, other),",
   "pitch (2 sentences), problem (2 sentences), solution (2 sentences),",
   "how_it_works (array of 4 strings, each one step), key_features (array of 5 short strings),",
   "components (array of 5 hardware/software parts), challenges (array of 3 strings),",
   "next_steps (array of 4 strings), questions (array of 3 strings for the inventor).",
+  "Plus YOUR OWN structure: sections — an array of 5 to 7 objects, each with exactly three keys:",
+  "heading (a section title you invent for this idea — the KIND of title that might fit includes",
+  "'The gap in today's options', 'How the machine thinks', 'Bill of materials and what it costs',",
+  "'First weekend build plan', 'What could break and the fix', 'The road to first revenue', but word",
+  "and choose your own so they fit THIS invention), intro (1-2 sentences of flowing prose), and",
+  "points (an array of 3-6 concrete, specific strings).",
+  "Order the sections so the report reads like a story: the problem space, the invention itself,",
+  "how it works, what it takes to build, then what it takes to succeed.",
+  "Vary the headings, the ordering and the depth so two different ideas never produce the",
+  "same-looking report — a software idea and a hardware idea should not even share a heading.",
   "Base every answer on the inventor's idea text.",
 ].join(" ");
 
 function userPrompt(idea: string): string {
   // the variation stamp forces genuinely different output every tap
   // instead of the same concept with a new title
-  return `[variation ${Date.now()}-${Math.floor(Math.random() * 1e6)}] ${idea.slice(0, 600)}`;
+  return `[variation ${Date.now()}-${Math.floor(Math.random() * 1e6)}] ${idea.slice(0, 3000)}`;
 }
 
 async function fetchGemini(key: string, model: string, idea: string, signal: AbortSignal): Promise<string> {
@@ -120,7 +148,7 @@ async function fetchGemini(key: string, model: string, idea: string, signal: Abo
         generationConfig: {
           temperature: 0.9,
           topP: 0.95,
-          maxOutputTokens: 1400,
+          maxOutputTokens: 2600,
           responseMimeType: "application/json",
         },
       }),
@@ -161,7 +189,7 @@ async function fetchHuggingFace(token: string, model: string, idea: string, sign
         { role: "system", content: SYSTEM_PROMPT },
         { role: "user", content: userPrompt(idea) },
       ],
-      max_tokens: 1400,
+      max_tokens: 2600,
       temperature: 0.9,
       top_p: 0.95,
     }),
@@ -204,7 +232,7 @@ async function fetchZai(key: string, model: string, idea: string, signal: AbortS
         { role: "system", content: SYSTEM_PROMPT },
         { role: "user", content: userPrompt(idea) },
       ],
-      max_tokens: 1400,
+      max_tokens: 2600,
       temperature: 0.9,
       top_p: 0.95,
       thinking: { type: "disabled" },
@@ -217,12 +245,14 @@ async function fetchZai(key: string, model: string, idea: string, signal: AbortS
   return text;
 }
 
-/* Ask the model for a strict JSON concept. Returns a result object that says
- * WHY it failed when it fails — the page must be able to tell the inventor
- * the model call went wrong instead of silently serving the template. */
+/* Ask the model for a strict JSON concept — core fields PLUS the model's own
+ * section structure. Returns a result object that says WHY it failed when it
+ * fails (and roughly how many tokens the exchange cost, for the usage meter):
+ * the page must be able to tell the inventor the model call went wrong
+ * instead of silently serving the template. */
 export async function aiConcept(
   idea: string,
-): Promise<{ ok: true; data: Record<string, unknown> } | { ok: false; error: string }> {
+): Promise<{ ok: true; data: Record<string, unknown>; tokens: number } | { ok: false; error: string }> {
   const { key, provider, model } = aiConfigured();
   if (!key || !provider) return { ok: false, error: "no-key" };
 
@@ -261,9 +291,31 @@ export async function aiConcept(
     if (listOk(parsed.next_steps, 2, 8)) checked.next_steps = parsed.next_steps;
     if (listOk(parsed.questions, 1, 8)) checked.questions = parsed.questions;
 
+    // The model's own structure: sections of { heading, intro, points }.
+    // Sanitized rather than all-or-nothing — over-long fields are trimmed so
+    // a slightly verbose model still yields its structure to the page.
+    const sectionsRaw = Array.isArray(parsed.sections) ? parsed.sections : [];
+    const sections = sectionsRaw
+      .map((sec) => {
+        if (!sec || typeof sec !== "object") return null;
+        const s = sec as Record<string, unknown>;
+        const heading = strTrim(s.heading).slice(0, 90);
+        const intro = strTrim(s.intro).slice(0, 500);
+        const points = Array.isArray(s.points)
+          ? s.points
+              .filter((x): x is string => typeof x === "string" && x.trim().length > 0)
+              .map((x) => x.trim().slice(0, 300))
+              .slice(0, 8)
+          : [];
+        return heading && intro && points.length >= 2 ? { heading, intro, points } : null;
+      })
+      .filter((s): s is { heading: string; intro: string; points: string[] } => !!s)
+      .slice(0, 9);
+    if (sections.length >= 3) checked.sections = sections;
+
     // only trust the model when it produced the essentials
     if (!("headline" in checked) || !("pitch" in checked) || !("problem" in checked)) return empty("the essentials");
-    return { ok: true, data: checked };
+    return { ok: true, data: checked, tokens: estimateTokens(SYSTEM_PROMPT, idea, cleaned) };
   } catch (err) {
     const msg = err instanceof Error ? err.message : "unknown error";
     return { ok: false, error: /aborted|abort/i.test(msg) ? "model timed out after 20s" : msg.slice(0, 160) };
@@ -293,6 +345,9 @@ const CHAT_SYSTEM_PROMPT = [
   "Match the inventor's language. Short paragraphs or a compact bullet list are fine.",
   "Stay concrete and engineering-minded: refine the pitch, redesign parts, cost it out, plan the",
   "prototype, challenge assumptions, spin off variants — whatever moves the inventor's idea forward.",
+  "VARY EVERY REPLY: you are answering live, on your own — never reuse the same opening line, the",
+  "same transitions or the same shape as an earlier reply; rephrase instead of repeat, so two",
+  "answers to the same question never read alike.",
   "Keep replies tight — under 150 words unless depth is asked for. Fast, useful, friendly.",
   "FREE TALK IS THE DEFAULT: when there is no concept report below, just talk the idea through in",
   "the inventor's own words. Never force structure on a casual exchange.",
@@ -467,7 +522,9 @@ function classifyChatError(msg: string): ChatFailKind {
 export async function aiChatTurn(
   history: ChatTurn[],
   concept: Record<string, unknown> | null,
-): Promise<{ ok: true; reply: string } | { ok: false; error: string; kind: ChatFailKind }> {
+): Promise<
+  { ok: true; reply: string; tokens: number } | { ok: false; error: string; kind: ChatFailKind }
+> {
   const { key, provider, model } = aiConfigured();
   if (!key || !provider) return { ok: false, error: "no-key", kind: "other" };
 
@@ -494,7 +551,10 @@ export async function aiChatTurn(
   }
 
   const ctx = conceptContext(concept);
-  const system = ctx ? `${CHAT_SYSTEM_PROMPT}\n\n${ctx}` : CHAT_SYSTEM_PROMPT;
+  // The style seed re-rolls every turn: even the exact same question gets a
+  // freshly-phrased answer, so the assistant never sounds canned.
+  const styleSeed = `STYLE SEED ${Date.now()}-${Math.floor(Math.random() * 1e6)}: let this seed nudge genuinely fresh phrasing — a new opening and a new rhythm, unlike every earlier reply.`;
+  const system = [CHAT_SYSTEM_PROMPT, ctx, styleSeed].filter(Boolean).join("\n\n");
 
   // Two attempts max: the second fires only when the first failed for a
   // transient reason (rate limit, timeout, provider hiccup). A rejected key
@@ -511,7 +571,11 @@ export async function aiChatTurn(
             : await chatHuggingFace(key, model, merged, system, controller.signal);
       const reply = text.replace(/```[a-z]*\n?/gi, "").trim().slice(0, 4000);
       if (!reply) return { ok: false, error: "model returned an empty answer", kind: "other" };
-      return { ok: true, reply };
+      return {
+        ok: true,
+        reply,
+        tokens: estimateTokens(system, merged.map((t) => t.content).join("\n"), reply),
+      };
     } catch (err) {
       const raw = err instanceof Error ? err.message : "unknown error";
       const msg = (/aborted|abort/i.test(raw) ? "model timed out after 30s" : raw).slice(0, 160);
