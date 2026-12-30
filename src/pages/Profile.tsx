@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { FileVideo, Globe, Image as ImageIcon, KeyRound, Lightbulb, Loader2, MapPin, Pencil, Save, Trash2, Trophy, X } from "lucide-react";
-import { Navbar } from "@/components/Navbar";
+import { FileVideo, Globe, Image as ImageIcon, KeyRound, Lightbulb, Loader2, MapPin, Pencil, Save, Sparkles, Trash2, Trophy, X } from "lucide-react";
 import { Footer } from "@/components/Footer";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -16,8 +15,8 @@ import {
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import {
-  changePassword, fetchAuth, fetchInvention, fetchInventions, fetchProfile, updateInvention,
-  type Invention, type ProfileData,
+  changePassword, fetchAiUsage, fetchAuth, fetchInvention, fetchInventions, fetchProfile, updateInvention,
+  type AiUsage, type Invention, type ProfileData,
 } from "@/lib/api";
 import { compressImage } from "@/lib/media";
 import { useAuth } from "@/hooks/useAuth";
@@ -324,6 +323,8 @@ function InventionEditDialog({
   );
 }
 
+const fmtTokens = (n: number) => n.toLocaleString("en-US");
+
 export default function Profile() {
   const { user } = useAuth();
   const navigate = useNavigate();
@@ -334,6 +335,9 @@ export default function Profile() {
   const [inventions, setInventions] = useState<Invention[]>([]);
   const [voteCount, setVoteCount] = useState(0);
   const [editingId, setEditingId] = useState<string | null>(null);
+  // AI usage this month (the profile's "AI usage" card; hidden if the
+  // endpoint is unreachable — never blocks the rest of the page).
+  const [usage, setUsage] = useState<AiUsage | null>(null);
 
   // password change
   const [pwCurrent, setPwCurrent] = useState("");
@@ -369,6 +373,9 @@ export default function Profile() {
         );
         setInventions(myInventions);
         setVoteCount(me.counts?.votesCast ?? 0);
+        fetchAiUsage()
+          .then((u) => { if (!cancelled) setUsage(u); })
+          .catch(() => { /* the card simply stays hidden */ });
       } catch (err) {
         toast.error(err instanceof Error ? err.message : "Could not load your profile.");
       } finally {
@@ -456,7 +463,8 @@ export default function Profile() {
   if (!user) {
     return (
       <div className="flex min-h-screen flex-col bg-background">
-        <Navbar />
+        {/* The NetworkLayout already renders the site navbar — a second one
+            here made two stacked bars on the profile page. */}
         <main className="flex flex-1 items-center justify-center p-6">
           <Card className="glass-strong max-w-md p-10 text-center">
             <h1 className="text-2xl font-bold">Sign in to edit your profile</h1>
@@ -473,7 +481,8 @@ export default function Profile() {
 
   return (
     <div className="flex min-h-screen flex-col bg-background">
-      <Navbar />
+      {/* The NetworkLayout already renders the site navbar — a second one
+          here made two stacked bars on the profile page. */}
       <main className="relative flex-1 px-4 py-8 md:px-6 md:py-12">
         <div className="bg-gradient-mesh pointer-events-none absolute inset-0 opacity-40" />
         <div className="relative mx-auto max-w-6xl space-y-6">
@@ -599,6 +608,41 @@ export default function Profile() {
             </Card>
 
             <div className="space-y-6">
+              {usage && (
+                <Card className="glass-strong card-lift p-6">
+                  <div className="flex items-center gap-2">
+                    <Sparkles className="h-5 w-5 text-accent" />
+                    <h2 className="text-xl font-bold">AI usage</h2>
+                  </div>
+                  <p className="mt-2 text-sm text-muted-foreground">
+                    Tokens your AI Brainstorm chats and reports have used this month. The limit is
+                    deliberately enormous and resets monthly.
+                  </p>
+                  <div className="mt-4">
+                    <div className="h-2.5 w-full overflow-hidden rounded-full bg-secondary/70">
+                      <div
+                        className="h-full rounded-full bg-gradient-gold transition-all duration-500"
+                        style={{ width: `${Math.max(2, usage.pct)}%` }}
+                      />
+                    </div>
+                    <div className="mt-2 flex flex-wrap items-center justify-between gap-1 text-xs text-muted-foreground">
+                      <span>
+                        <span className="font-semibold text-foreground">{fmtTokens(usage.used)}</span>
+                        {" / "}
+                        {fmtTokens(usage.limit)} tokens
+                      </span>
+                      <span>
+                        {usage.limitReached ? "Limit reached" : `${fmtTokens(usage.remaining)} left · resets monthly`}
+                      </span>
+                    </div>
+                    {usage.limitReached && (
+                      <p className="gold-text mt-3 text-xs font-bold uppercase tracking-[0.14em]">
+                        Limit reached — try again later
+                      </p>
+                    )}
+                  </div>
+                </Card>
+              )}
               <Card className="glass-strong card-lift p-6">
                 <div className="flex items-center justify-between gap-3">
                   <h2 className="text-xl font-bold">Your inventions</h2>
