@@ -351,7 +351,7 @@ export default function AIBrainstorm() {
     return () => {
       window.removeEventListener("blur", show);
       window.removeEventListener("focus", hide);
-      window.removeEventListener("visibilitychange", onVis);
+      document.removeEventListener("visibilitychange", onVis);
       window.removeEventListener("keyup", onKey);
     };
   }, [isAdmin, concept]);
