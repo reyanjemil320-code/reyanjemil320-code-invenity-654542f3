@@ -14,16 +14,23 @@
 //      catch-all — the same precedence /api/health.ts already relies on — so
 //      the 99KB catch-all never had to be rewritten for this change.
 //
-// The generation logic below is the ported brainstorm engine, unchanged:
-// template concept first, refined by a real model when a key is wired in
-// (Gemini or Hugging Face — see api/_lib/ai.ts), with an honest ai_error
-// when the model call fails (reported to the admin only).
+// The template below is now ONLY the no-key draft (labeled the built-in
+// engine). When a key is wired in, the concept comes from the real model or
+// not at all — a failed model call is an honest 502, never the template
+// pretending to be AI output.
 // ---------------------------------------------------------------------------
 
 import { getDb } from "./_lib/db.js";
 import { getSessionUser } from "./_lib/auth.js";
 import { ensureTables } from "./_lib/tables.js";
 import { aiConfigured, aiConcept } from "./_lib/ai.js";
+import { getAiUsage, recordAiUsage } from "./_lib/usage.js";
+
+// The report engine may legitimately need up to ~95s (two model attempts of
+// up to 45s each plus a retry pause). Vercel's default 10s kill was THE
+// reason reports kept falling back to the template: the model was still
+// writing when the function died. Claim the room explicitly instead.
+export const maxDuration = 90;
 
 const CATEGORIES = new Set([
   "clean_energy", "biotech", "infrastructure", "consumer_goods",
@@ -80,13 +87,6 @@ function cap(s: string): string {
   return s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
 }
 
-/* -------- AI: status + the real-model hookup ------------------------------ */
-/* One key wired in Vercel (GEMINI_API_KEY / GOOGLE_API_KEY / HF_TOKEN /
- * HUGGINGFACE_API_KEY / AI_API_KEY) switches the brainstorm to a real model —
- * Gemini keys (AIza…) talk to generativelanguage.googleapis.com, everything
- * else goes through the Hugging Face router. Never exposed to the browser.
- * The shared implementation lives in api/_lib/ai.ts. */
-
 async function brainstormHandler(req: Request): Promise<Response> {
   if (req.method !== "POST") {
     return Response.json({ error: "Method not allowed" }, { status: 405 });
@@ -108,83 +108,119 @@ async function brainstormHandler(req: Request): Promise<Response> {
       return Response.json({ error: "Describe your idea in 4-600 characters" }, { status: 400 });
     }
 
-    const kws = keywordsOf(idea);
-    const subject = kws.slice(0, 3).join(" ") || "your idea";
-    const focus = kws[0] ? cap(kws[0]) : "the idea";
-    const second = kws[1] ? cap(kws[1]) : null;
-    const category = pickCategory(idea);
-
-    const concept = {
-      headline: `Smart ${focus}${second ? ` + ${second}` : ""} system`,
-      category,
-      pitch: `A ${category === "other" ? "practical" : category.replace(/_/g, " ")} invention that uses ${kws.slice(0, 2).join(" and ") || "smart sensing"} to make ${subject} simpler, safer and cheaper for everyday people.`,
-      problem: `Today, ${subject} still depends on manual attention and guesswork. People lose time, money or safety because existing solutions are either too expensive, too complex, or built for institutions instead of real users.`,
-      solution: `A focused device-plus-service built around ${subject}: sense the situation, decide with simple on-board intelligence, and act automatically — while keeping every step visible to the owner in one clear app view.`,
-      how_it_works: [
-        `Sense: compact sensors watch the ${kws[0] ?? "key"} condition continuously (${kws.slice(0, 3).join(", ") || "environment, usage, context"}).`,
-        `Decide: a small rules engine + pattern memory compares the readings with healthy baselines and spots the moment attention is needed.`,
-        `Act: the device responds on its own — adjust, alert, or lock — and logs what it did, so the user always stays in control.`,
-        `Learn: every interaction feeds back into the baseline, so the system gets more personal and more accurate each week.`,
-      ],
-      key_features: [
-        `Automatic ${kws[0] ?? "condition"} monitoring with zero setup`,
-        `Instant alerts before small problems become expensive ones`,
-        `Simple companion view — one screen, plain language, no training`,
-        `Works offline; syncs when a connection is available`,
-        `Open accessory mount so the community can extend it`,
-      ],
-      components: [
-        "Microcontroller (ESP32-class) with low-power sleep",
-        `Sensor set matched to ${kws[0] ?? "the target"} condition`,
-        "Small actuator or relay for automatic response",
-        "BLE / Wi-Fi module for the companion view",
-        "Rechargeable cell with months of runtime",
-      ],
-      challenges: [
-        `Keeping sensor accuracy honest across real-world ${kws[0] ?? "conditions"} — calibrate against a trusted reference.`,
-        "Power budget: aggressive sleep scheduling beats a bigger battery.",
-        "Trust: users must be able to see why the device acted, not just that it acted.",
-      ],
-      next_steps: [
-        "Write the one-sentence promise of the product and test it on five people.",
-        "Prototype the sensing loop alone — prove the detection before adding features.",
-        "Log a week of real readings; use the log to tune the alert thresholds.",
-        "Post the prototype on Invenity and invite feedback from the network.",
-      ],
-      questions: [
-        `Who exactly hits this problem weekly — and what do they do today instead?`,
-        `What moment of failure is most painful: missing the event, acting too late, or the cost of attention?`,
-        `Would users pay for the hardware once, a subscription, or both — and why?`,
-      ],
-    };
-
-    // If a real model is wired in (server-side key), let it refine the
-    // concept; the template above stays as the fallback for every field.
-    // When the model call fails, the response says WHY (ai_error) so the
-    // page can be honest instead of showing "connected" over a template.
-    const ai = await aiConcept(idea);
-    let engine: "ai" | "template" = "template";
-    let aiError: string | null = null;
-    if (ai.ok) {
-      for (const [k, v] of Object.entries(ai.data)) {
-        (concept as Record<string, unknown>)[k] = v;
+    // The generous monthly usage meter: a member who somehow burned through
+    // it gets one calm message instead of a silent charge on the shared key
+    // (the controller is exempt — the tool must never lock its maintainer
+    // out). The default limit is deliberately enormous (100M tokens/month).
+    if (!isAdmin) {
+      const usage = await getAiUsage(db, user.id);
+      if (usage.limitReached) {
+        return Response.json(
+          { error: "AI limit reached — try again later. Your usage resets monthly." },
+          { status: 429 },
+        );
       }
-      engine = "ai";
-    } else {
-      const { key } = aiConfigured();
-      if (key) aiError = ai.error; // only report failures when a key is wired in
     }
 
-    // Admins additionally receive the honest report about the model;
-    // regular inventors get the concept alone — no engine/ai_error fields
-    // in the payload at all.
-    if (isAdmin) return Response.json({ concept, engine, ai_error: aiError });
-    return Response.json({ concept });
+    // REAL MODEL when a key is wired in — and only the model's own output.
+    // When the call fails, the response is an honest ERROR (502), never the
+    // template pretending to be AI: the "Smart <topic> system" form with the
+    // inventor's words substituted was exactly the complaint — it read like
+    // generated output while saying nothing about the actual idea. The
+    // template remains ONLY for the no-key case, clearly the built-in engine.
+    const { key } = aiConfigured();
+    if (!key) {
+      // No model wired in: the built-in engine drafts the concept (labeled as
+      // such — the admin response carries engine: "template").
+      const concept = buildTemplateConcept(idea);
+      if (isAdmin) return Response.json({ concept, engine: "template", ai_error: null });
+      return Response.json({ concept });
+    }
+
+    const ai = await aiConcept(idea);
+    if (ai.ok) {
+      // Meter the real model usage (best-effort; never fails the answer).
+      await recordAiUsage(db, user.id, ai.tokens).catch(() => {});
+      if (isAdmin) return Response.json({ concept: ai.data, engine: "ai", ai_error: null });
+      return Response.json({ concept: ai.data });
+    }
+
+    // The key exists but the model call failed twice. Be honest: no template
+    // masquerade. The controller gets the reason; every other inventor gets
+    // a calm note — nothing they wrote is lost, retry is one tap.
+    if (isAdmin) {
+      return Response.json(
+        { error: `The model call failed just now — ${ai.error}. Nothing was faked: no template was served. Try again; if it keeps failing, check the key's permissions or renew it in Vercel → Settings → Environment Variables.` },
+        { status: 502 },
+      );
+    }
+    return Response.json(
+      { error: "The AI couldn't shape your report just now — try again in a moment." },
+      { status: 502 },
+    );
   } catch (err) {
     const message = err instanceof Error ? err.message : "unknown error";
     return Response.json({ error: message }, { status: 500 });
   }
 }
+
+/* -------- The built-in engine (no-key draft only) ------------------------
+ * A keyword-shaped draft, clearly labeled "template" in the admin payload.
+ * It is never served when a real model is wired in. */
+const STOPWORDS_TEMPLATE = STOPWORDS;
+
+function buildTemplateConcept(idea: string): Record<string, unknown> {
+  const kws = keywordsOf(idea);
+  const subject = kws.slice(0, 3).join(" ") || "your idea";
+  const focus = kws[0] ? cap(kws[0]) : "the idea";
+  const second = kws[1] ? cap(kws[1]) : null;
+  const category = pickCategory(idea);
+  return {
+    headline: `Smart ${focus}${second ? ` + ${second}` : ""} system`,
+    category,
+    pitch: `A ${category === "other" ? "practical" : category.replace(/_/g, " ")} invention that uses ${kws.slice(0, 2).join(" and ") || "smart sensing"} to make ${subject} simpler, safer and cheaper for everyday people.`,
+    problem: `Today, ${subject} still depends on manual attention and guesswork. People lose time, money or safety because existing solutions are either too expensive, too complex, or built for institutions instead of real users.`,
+    solution: `A focused device-plus-service built around ${subject}: sense the situation, decide with simple on-board intelligence, and act automatically — while keeping every step visible to the owner in one clear app view.`,
+    how_it_works: [
+      `Sense: compact sensors watch the ${kws[0] ?? "key"} condition continuously (${kws.slice(0, 3).join(", ") || "environment, usage, context"}).`,
+      `Decide: a small rules engine + pattern memory compares the readings with healthy baselines and spots the moment attention is needed.`,
+      `Act: the device responds on its own — adjust, alert, or lock — and logs what it did, so the user always stays in control.`,
+      `Learn: every interaction feeds back into the baseline, so the system gets more personal and more accurate each week.`,
+    ],
+    key_features: [
+      `Automatic ${kws[0] ?? "condition"} monitoring with zero setup`,
+      `Instant alerts before small problems become expensive ones`,
+      `Simple companion view — one screen, plain language, no training`,
+      `Works offline; syncs when a connection is available`,
+      `Open accessory mount so the community can extend it`,
+    ],
+    components: [
+      "Microcontroller (ESP32-class) with low-power sleep",
+      `Sensor set matched to ${kws[0] ?? "the target"} condition`,
+      "Small actuator or relay for automatic response",
+      "BLE / Wi-Fi module for the companion view",
+      "Rechargeable cell with months of runtime",
+    ],
+    challenges: [
+      `Keeping sensor accuracy honest across real-world ${kws[0] ?? "conditions"} — calibrate against a trusted reference.`,
+      "Power budget: aggressive sleep scheduling beats a bigger battery.",
+      "Trust: users must be able to see why the device acted, not just that it acted.",
+    ],
+    next_steps: [
+      "Write the one-sentence promise of the product and test it on five people.",
+      "Prototype the sensing loop alone — prove the detection before adding features.",
+      "Log a week of real readings; use the log to tune the alert thresholds.",
+      "Post the prototype on Invenity and invite feedback from the network.",
+    ],
+    questions: [
+      `Who exactly hits this problem weekly — and what do they do today instead?`,
+      `What moment of failure is most painful: missing the event, acting too late, or the cost of attention?`,
+      `Would users pay for the hardware once, a subscription, or both — and why?`,
+    ],
+  };
+}
+
+void STOPWORDS_TEMPLATE;
 
 // Vercel Node.js runtime expects the Web Standard object form:
 export default { fetch: brainstormHandler };

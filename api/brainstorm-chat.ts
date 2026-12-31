@@ -21,6 +21,7 @@ import { getDb } from "./_lib/db.js";
 import { getSessionUser } from "./_lib/auth.js";
 import { ensureTables } from "./_lib/tables.js";
 import { aiChatTurn } from "./_lib/ai.js";
+import { getAiUsage, recordAiUsage } from "./_lib/usage.js";
 
 // The chat engine may legitimately need up to ~60s (two model attempts of up
 // to 30s each plus a retry pause). Vercel's default 10s kill would eat the
@@ -51,12 +52,35 @@ async function brainstormChatHandler(req: Request): Promise<Response> {
         ? (body.concept as Record<string, unknown>)
         : null;
 
+    // Usage meter: a member who burned through the enormous monthly limit
+    // gets one calm message (the controller is exempt). Then the turn runs.
+    if (!isAdmin) {
+      const usage = await getAiUsage(db, user.id);
+      if (usage.limitReached) {
+        return Response.json(
+          { error: "AI limit reached — try again later. Your usage resets monthly." },
+          { status: 429 },
+        );
+      }
+    }
+
+    // USER RECOGNITION: the assistant is told who it is talking to, from the
+    // authenticated session only — the client body cannot claim a name. The
+    // display name wins, then the @handle, then the email local-part.
+    const local = user.email.includes("@") ? user.email.split("@")[0] : user.email;
+    const identity = {
+      name: user.displayName?.trim() || user.username?.trim() || local,
+      handle: user.username?.trim() || "",
+    };
+
     // The full local conversation so far, oldest first. The last turn MUST
     // be the user's new message — aiChatTurn validates that.
     const messages = Array.isArray(body?.messages) ? (body?.messages as never) : [];
-    const result = await aiChatTurn(messages, concept);
+    const result = await aiChatTurn(messages, concept, identity);
 
     if (result.ok) {
+      // Meter the real model usage (best-effort; never fails the answer).
+      await recordAiUsage(db, user.id, result.tokens).catch(() => {});
       // Which engine answered is part of the honest report about the model
       // — admin-only, same disclosure rule as the structured report.
       if (isAdmin) return Response.json({ reply: result.reply, engine: "ai" });
