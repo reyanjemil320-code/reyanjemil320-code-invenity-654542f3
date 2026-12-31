@@ -252,7 +252,10 @@ async function fetchZai(key: string, model: string, idea: string, signal: AbortS
  * instead of silently serving the template. */
 export async function aiConcept(
   idea: string,
-): Promise<{ ok: true; data: Record<string, unknown>; tokens: number } | { ok: false; error: string }> {
+): Promise<
+  | { ok: true; data: Record<string, unknown>; tokens: number; error?: undefined }
+  | { ok: false; error: string }
+> {
   const { key, provider, model } = aiConfigured();
   if (!key || !provider) return { ok: false, error: "no-key" };
 
@@ -523,7 +526,8 @@ export async function aiChatTurn(
   history: ChatTurn[],
   concept: Record<string, unknown> | null,
 ): Promise<
-  { ok: true; reply: string; tokens: number } | { ok: false; error: string; kind: ChatFailKind }
+  | { ok: true; reply: string; tokens: number; error?: undefined; kind?: undefined }
+  | { ok: false; error: string; kind: ChatFailKind }
 > {
   const { key, provider, model } = aiConfigured();
   if (!key || !provider) return { ok: false, error: "no-key", kind: "other" };
