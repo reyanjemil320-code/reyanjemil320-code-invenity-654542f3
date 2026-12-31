@@ -3,12 +3,13 @@ import { useNavigate, Link } from "react-router-dom";
 import { useAuth } from "@/hooks/useAuth";
 import {
   Banknote, Building2, CheckCircle2, ChevronDown, CircleDot, Copy, FileText, Globe,
-  Lightbulb, Loader2, MessageSquare, PanelLeft, PanelLeftClose, Plus,
+  Lightbulb, Loader2, MessageSquare, PanelLeft, PanelLeftClose, Pencil, Plus,
   RotateCcw, Rocket, Send, ShieldCheck, Trash2, Wrench,
 } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
 import { Logo } from "@/components/Logo";
+import { ChatMarkdown } from "@/components/ai/ChatMarkdown";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -216,6 +217,11 @@ export default function AIBrainstorm() {
   const [chatBusy, setChatBusy] = useState(false);
   const [chatError, setChatError] = useState<string | null>(null);
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
+  // EDIT MESSAGE: the user can edit any message they sent — the conversation
+  // continues from that point (everything after the edited message is
+  // dropped, the AI re-answers from there, ChatGPT-style).
+  const [editingIdx, setEditingIdx] = useState<number | null>(null);
+  const [editingText, setEditingText] = useState("");
 
   // The new-chat welcome: one greeting per session — it re-rolls on every
   // new chat, not on every render.
@@ -511,6 +517,53 @@ export default function AIBrainstorm() {
     (chatInput.trim().length > 0 ||
       (chatTurns.length > 0 && chatTurns[chatTurns.length - 1].role === "user"));
 
+  /* ---- edit message: save = truncate the history at the edited turn and
+     let the AI answer again from there. The turn itself ships with the new
+     text; everything the inventor wrote after it is removed from the
+     conversation (their call — the same trade ChatGPT makes). */
+  const startEdit = (idx: number) => {
+    if (chatBusy || editingIdx !== null) return;
+    const t = chatTurns[idx];
+    if (!t || t.role !== "user") return;
+    setEditingIdx(idx);
+    setEditingText(t.content);
+    setChatError(null);
+  };
+
+  const cancelEdit = () => {
+    setEditingIdx(null);
+    setEditingText("");
+  };
+
+  const saveEdit = async () => {
+    if (editingIdx === null || !activeSession || chatBusy) return;
+    const idx = editingIdx;
+    const text = editingText.trim().slice(0, 2000);
+    if (!text) return; // an empty edit is a cancel
+    const turns = [
+      ...activeSession.turns.slice(0, idx),
+      { role: "user" as const, content: text },
+    ];
+    setEditingIdx(null);
+    setEditingText("");
+    const patch: Partial<BrainstormChatSession> = { turns };
+    // renaming: editing the first message of a free-talk retitles the chat
+    if (idx === 0 && !activeSession.concept) patch.title = text.slice(0, 60);
+    patchSession(activeSession.id, patch);
+    setChatBusy(true);
+    setChatError(null);
+    try {
+      const res = await brainstormChat(activeSession.concept, turns);
+      patchSession(activeSession.id, {
+        turns: [...turns, { role: "assistant", content: res.reply }],
+      });
+    } catch (err) {
+      setChatError(err instanceof Error ? err.message : "The assistant could not answer just now.");
+    } finally {
+      setChatBusy(false);
+    }
+  };
+
   // The "after talking" offers appear once the conversation is a real
   // exchange — at least one message each way.
   const talkedEnough =
@@ -523,7 +576,8 @@ export default function AIBrainstorm() {
    * pre-made form and nothing gets retyped first. The whole exchange, the
    * inventor's words AND the assistant's, seeds it. The report binds to
    * THIS chat session and renders below it; the chat keeps going, now
-   * grounded in the report. */
+   * grounded in the report. On failure the answer is an honest error toast
+   * (the server no longer serves the template over a failed model call). */
   const structureFromChat = async () => {
     if (loading || chatBusy || !activeSession) return;
     const convo = activeSession.turns
@@ -671,9 +725,11 @@ export default function AIBrainstorm() {
   };
 
   // Non-admin guards: selection, clipboard and the context menu stay off
-  // over the report and the chat so neither can be carried away.
+  // over the report and the chat so neither can be carried away. The one
+  // exception is the edit-message textarea — cutting your own text in there
+  // is just editing.
   const guard = (e: React.SyntheticEvent) => {
-    if (!isAdmin) e.preventDefault();
+    if (!isAdmin && !(e.target instanceof HTMLTextAreaElement)) e.preventDefault();
   };
   const watermarkOwner = user.username || user.displayName || "invenity";
 
@@ -696,19 +752,6 @@ export default function AIBrainstorm() {
               <code className="rounded bg-secondary/60 px-1 py-0.5 text-[11px]">HF_TOKEN</code> in Vercel →
               Settings → Environment Variables and redeploy — the wiring is documented in{" "}
               <span className="font-medium text-foreground">AI-SETUP.md</span> in the repo.
-            </Card>
-          )}
-
-          {/* The honest model-status report — controller eyes only. Regular
-              inventors get the draft either way, without the plumbing talk. */}
-          {isAdmin && aiStatus?.configured && concept && !loading && engine === "template" && (
-            <Card className="mx-auto max-w-3xl border-warning/40 bg-warning/5 p-3 text-xs text-warning">
-              <span className="font-semibold">Honest report:</span> the key is connected
-              ({aiStatus.model}), but the model call failed just now
-              {aiError ? <> — <span className="opacity-80">{aiError}</span></> : null}. This draft came
-              from the built-in engine instead. Try again; if it keeps failing, the key is likely
-              rejected or missing the "Make calls to Inference Providers" permission — renew{" "}
-              <span className="font-medium">GEMINI_API_KEY / HF_TOKEN</span> in Vercel and redeploy.
             </Card>
           )}
 
@@ -977,16 +1020,78 @@ export default function AIBrainstorm() {
                 )}
                 {chatTurns.map((t, i) => (
                   <div key={i} className={cn("flex", t.role === "user" ? "justify-end" : "justify-start")}>
-                    <div
-                      className={cn(
-                        "max-w-[85%] whitespace-pre-wrap rounded-2xl px-4 py-2.5 text-sm leading-relaxed",
-                        t.role === "user"
-                          ? "bg-gradient-primary text-primary-foreground"
-                          : "border border-border/60 bg-secondary/40 text-foreground",
-                      )}
-                    >
-                      {t.content}
-                    </div>
+                    {t.role === "user" && editingIdx === i ? (
+                      /* EDIT MODE for this bubble */
+                      <div className="w-full max-w-[85%] rounded-2xl border border-accent/50 bg-card/80 p-2 elegant-shadow">
+                        <textarea
+                          value={editingText}
+                          onChange={(e) => setEditingText(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Escape") cancelEdit();
+                            if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+                              e.preventDefault();
+                              void saveEdit();
+                            }
+                          }}
+                          rows={Math.min(7, Math.max(2, editingText.split("\n").length + 1))}
+                          maxLength={2000}
+                          autoFocus
+                          className="w-full resize-none bg-transparent text-sm leading-relaxed text-foreground outline-none"
+                        />
+                        <div className="flex items-center justify-end gap-2 pt-1">
+                          <span className="mr-auto text-[10px] text-muted-foreground">Esc to cancel · Ctrl+Enter to send</span>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            onClick={cancelEdit}
+                            className="h-7 rounded-full px-3 text-xs text-muted-foreground"
+                          >
+                            Cancel
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            onClick={() => void saveEdit()}
+                            disabled={!editingText.trim() || chatBusy}
+                            className="h-7 rounded-full bg-gradient-primary px-3 text-xs"
+                          >
+                            Save &amp; resend
+                          </Button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="group flex max-w-[85%] flex-col items-stretch gap-0.5">
+                        <div
+                          className={cn(
+                            "rounded-2xl px-4 py-2.5 text-sm leading-relaxed",
+                            t.role === "user"
+                              ? "bg-gradient-primary text-primary-foreground"
+                              : "border border-border/60 bg-secondary/40 text-foreground",
+                          )}
+                        >
+                          {t.role === "user" ? (
+                            /* the inventor's own words stay exactly as typed */
+                            <span className="whitespace-pre-wrap">{t.content}</span>
+                          ) : (
+                            /* the AI's words render as light markdown — lists,
+                               **bold**, `code`, and real TABLES */
+                            <ChatMarkdown content={t.content} />
+                          )}
+                        </div>
+                        {t.role === "user" && editingIdx === null && (
+                          <button
+                            type="button"
+                            onClick={() => startEdit(i)}
+                            disabled={chatBusy}
+                            aria-label="Edit this message"
+                            className="self-end rounded-full px-2 py-0.5 text-[10px] text-muted-foreground opacity-0 transition-all hover:bg-secondary/60 hover:text-accent focus-visible:opacity-100 disabled:opacity-30 group-hover:opacity-70 max-lg:opacity-60"
+                          >
+                            <Pencil className="mr-1 inline h-2.5 w-2.5" /> Edit
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </div>
                 ))}
                 {chatBusy && (
