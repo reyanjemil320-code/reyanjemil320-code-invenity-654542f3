@@ -23,7 +23,11 @@ function strTrim(v: unknown): string {
 
 export function monthlyTokenLimit(): number {
   const raw = Number(strTrim(process.env.AI_MONTHLY_TOKEN_LIMIT));
-  return Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : 2_000_000;
+  // 100M tokens/month by default — deliberately enormous ("very long limit"):
+  // hundreds of heavy brainstorm sessions a day never come close, and the
+  // guard only trips for a runaway automated loop. Override any time via
+  // AI_MONTHLY_TOKEN_LIMIT in Vercel env vars.
+  return Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : 100_000_000;
 }
 
 export function currentMonth(): string {

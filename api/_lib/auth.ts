@@ -42,6 +42,10 @@ export interface SessionUser {
   id: string;
   email: string;
   displayName: string | null;
+  // The @handle from the profile — the AI assistant uses it (with the display
+  // name) to recognize who it is talking to. Nullable: a profile may not
+  // exist yet or may not have set one.
+  username: string | null;
   isAdmin: boolean;
 }
 
@@ -49,7 +53,7 @@ export async function getSessionUser(db: Client, req: Request): Promise<SessionU
   const token = bearerToken(req);
   if (!token) return null;
   const result = await db.execute({
-    sql: `SELECT u.id, u.email, p.display_name
+    sql: `SELECT u.id, u.email, p.display_name, p.username
           FROM sessions s
           JOIN users u ON u.id = s.user_id
           LEFT JOIN profiles p ON p.user_id = u.id
@@ -57,7 +61,9 @@ export async function getSessionUser(db: Client, req: Request): Promise<SessionU
           LIMIT 1`,
     args: [hashToken(token)],
   });
-  const row = result.rows[0] as unknown as { id: string; email: string; display_name: string | null } | undefined;
+  const row = result.rows[0] as unknown as
+    | { id: string; email: string; display_name: string | null; username: string | null }
+    | undefined;
   if (!row) return null;
   // A banned member is signed out everywhere: their session no longer counts
   const banned = await db.execute({
@@ -70,5 +76,11 @@ export async function getSessionUser(db: Client, req: Request): Promise<SessionU
     sql: "SELECT role FROM user_roles WHERE user_id = ? AND role = 'admin' LIMIT 1",
     args: [row.id],
   });
-  return { id: row.id, email: row.email, displayName: row.display_name, isAdmin: roles.rows.length > 0 };
+  return {
+    id: row.id,
+    email: row.email,
+    displayName: row.display_name,
+    username: row.username,
+    isAdmin: roles.rows.length > 0,
+  };
 }
