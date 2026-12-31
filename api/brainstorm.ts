@@ -26,11 +26,14 @@ import { ensureTables } from "./_lib/tables.js";
 import { aiConfigured, aiConcept } from "./_lib/ai.js";
 import { getAiUsage, recordAiUsage } from "./_lib/usage.js";
 
-// The report engine may legitimately need up to ~95s (two model attempts of
-// up to 45s each plus a retry pause). Vercel's default 10s kill was THE
-// reason reports kept falling back to the template: the model was still
-// writing when the function died. Claim the room explicitly instead.
-export const maxDuration = 90;
+// Vercel's default 10s kill was THE reason reports kept falling back to the
+// template: the model was still writing when the function died. Claim the
+// room explicitly — but stay at 60s, the duration ceiling Vercel enforces
+// for this project's plan at deploy time. The earlier 90s claim made every
+// deployment since 6bdbfdd fail its build; 60s keeps the same intent with
+// margin over the engine's 45s single-attempt ceiling (brainstorm-chat.ts
+// already claims 60).
+export const maxDuration = 60;
 
 const CATEGORIES = new Set([
   "clean_energy", "biotech", "infrastructure", "consumer_goods",
