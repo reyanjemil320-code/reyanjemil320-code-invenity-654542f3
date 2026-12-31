@@ -2150,7 +2150,7 @@ async function handleMediaGet(req: Request): Promise<Response> {
     };
     if (partial) headers["Content-Range"] = `bytes ${start}-${end}/${total}`;
     if (req.method === "HEAD") return new Response(null, { status: partial ? 206 : 200, headers });
-    return new Response(body, { status: partial ? 206 : 200, headers });
+    return new Response(body as unknown as ConstructorParameters<typeof Response>[0], { status: partial ? 206 : 200, headers });
   } catch (err) {
     const message = err instanceof Error ? err.message : "unknown error";
     return Response.json({ error: message }, { status: 500 });
