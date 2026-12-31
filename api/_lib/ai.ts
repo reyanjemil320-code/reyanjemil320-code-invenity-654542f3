@@ -27,8 +27,7 @@
 // posting handover and the chat grounding build on. The web page renders
 // whatever sections the model returns, so two different ideas never produce
 // the same-looking report. The chat prompt carries a per-turn style seed so
-// replies never repeat the same wording either.
-// ---------------------------------------------------------------------------
+// replies never repeat the same wording either.// ---------------------------------------------------------------------------
 
 const CATEGORIES = new Set([
   "clean_energy", "biotech", "infrastructure", "consumer_goods",
@@ -148,7 +147,7 @@ async function fetchGemini(key: string, model: string, idea: string, signal: Abo
         generationConfig: {
           temperature: 0.9,
           topP: 0.95,
-          maxOutputTokens: 2600,
+          maxOutputTokens: 4000,
           responseMimeType: "application/json",
         },
       }),
@@ -189,7 +188,7 @@ async function fetchHuggingFace(token: string, model: string, idea: string, sign
         { role: "system", content: SYSTEM_PROMPT },
         { role: "user", content: userPrompt(idea) },
       ],
-      max_tokens: 2600,
+      max_tokens: 4000,
       temperature: 0.9,
       top_p: 0.95,
     }),
@@ -232,7 +231,7 @@ async function fetchZai(key: string, model: string, idea: string, signal: AbortS
         { role: "system", content: SYSTEM_PROMPT },
         { role: "user", content: userPrompt(idea) },
       ],
-      max_tokens: 2600,
+      max_tokens: 4000,
       temperature: 0.9,
       top_p: 0.95,
       thinking: { type: "disabled" },
@@ -259,72 +258,91 @@ export async function aiConcept(
   const { key, provider, model } = aiConfigured();
   if (!key || !provider) return { ok: false, error: "no-key" };
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 20_000);
-  try {
-    const text =
-      provider === "google-gemini"
-        ? await fetchGemini(key, model, idea, controller.signal)
-        : provider === "zai-glm"
-          ? await fetchZai(key, model, idea, controller.signal)
-          : await fetchHuggingFace(key, model, idea, controller.signal);
+  // TWO attempts. The first attempt can fail for a transient reason (rate
+  // limit, timeout, provider hiccup) or produce a malformed answer — both are
+  // worth one fresh draw (the variation seed re-rolls). A rejected key never
+  // fixes itself, so that comes back honestly after one call. The 45s ceiling
+  // matches what a 4000-token report actually needs; the old 20s ceiling cut
+  // finished reports off mid-JSON and forced the template to answer instead.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 45_000);
+    try {
+      const text =
+        provider === "google-gemini"
+          ? await fetchGemini(key, model, idea, controller.signal)
+          : provider === "zai-glm"
+            ? await fetchZai(key, model, idea, controller.signal)
+            : await fetchHuggingFace(key, model, idea, controller.signal);
 
-    const cleaned = text.replace(/```[a-z]*\n?/gi, "").trim();
-    const start = cleaned.indexOf("{");
-    const end = cleaned.lastIndexOf("}");
-    if (start < 0 || end <= start) return { ok: false, error: "model answer had no JSON object" };
-    const parsed = JSON.parse(cleaned.slice(start, end + 1)) as Record<string, unknown>;
-    const empty = (what: string) => ({ ok: false as const, error: `model left ${what} empty or malformed` });
+      const cleaned = text.replace(/```[a-z]*\n?/gi, "").trim();
+      const start = cleaned.indexOf("{");
+      const end = cleaned.lastIndexOf("}");
+      if (start < 0 || end <= start) throw new Error("model answer had no JSON object");
+      const parsed = JSON.parse(cleaned.slice(start, end + 1)) as Record<string, unknown>;
 
-    // accept only well-formed fields; anything else falls back to template
-    const stringOk = (v: unknown, max: number) => typeof v === "string" && v.trim().length > 0 && v.length <= max;
-    const listOk = (v: unknown, min: number, max: number) =>
-      Array.isArray(v) && v.length >= min && v.length <= max && v.every((x) => typeof x === "string" && x.trim());
+      // accept only well-formed fields; anything malformed retries the model
+      const stringOk = (v: unknown, max: number) => typeof v === "string" && v.trim().length > 0 && v.length <= max;
+      const listOk = (v: unknown, min: number, max: number) =>
+        Array.isArray(v) && v.length >= min && v.length <= max && v.every((x) => typeof x === "string" && x.trim());
 
-    const checked: Record<string, unknown> = {};
-    if (stringOk(parsed.headline, 120)) checked.headline = parsed.headline;
-    if (stringOk(parsed.pitch, 600)) checked.pitch = parsed.pitch;
-    if (stringOk(parsed.problem, 800)) checked.problem = parsed.problem;
-    if (stringOk(parsed.solution, 800)) checked.solution = parsed.solution;
-    if (typeof parsed.category === "string" && CATEGORIES.has(parsed.category)) checked.category = parsed.category;
-    if (listOk(parsed.how_it_works, 2, 8)) checked.how_it_works = parsed.how_it_works;
-    if (listOk(parsed.key_features, 2, 10)) checked.key_features = parsed.key_features;
-    if (listOk(parsed.components, 2, 10)) checked.components = parsed.components;
-    if (listOk(parsed.challenges, 1, 8)) checked.challenges = parsed.challenges;
-    if (listOk(parsed.next_steps, 2, 8)) checked.next_steps = parsed.next_steps;
-    if (listOk(parsed.questions, 1, 8)) checked.questions = parsed.questions;
+      const checked: Record<string, unknown> = {};
+      if (stringOk(parsed.headline, 120)) checked.headline = parsed.headline;
+      if (stringOk(parsed.pitch, 600)) checked.pitch = parsed.pitch;
+      if (stringOk(parsed.problem, 800)) checked.problem = parsed.problem;
+      if (stringOk(parsed.solution, 800)) checked.solution = parsed.solution;
+      if (typeof parsed.category === "string" && CATEGORIES.has(parsed.category)) checked.category = parsed.category;
+      if (listOk(parsed.how_it_works, 2, 8)) checked.how_it_works = parsed.how_it_works;
+      if (listOk(parsed.key_features, 2, 10)) checked.key_features = parsed.key_features;
+      if (listOk(parsed.components, 2, 10)) checked.components = parsed.components;
+      if (listOk(parsed.challenges, 1, 8)) checked.challenges = parsed.challenges;
+      if (listOk(parsed.next_steps, 2, 8)) checked.next_steps = parsed.next_steps;
+      if (listOk(parsed.questions, 1, 8)) checked.questions = parsed.questions;
 
-    // The model's own structure: sections of { heading, intro, points }.
-    // Sanitized rather than all-or-nothing — over-long fields are trimmed so
-    // a slightly verbose model still yields its structure to the page.
-    const sectionsRaw = Array.isArray(parsed.sections) ? parsed.sections : [];
-    const sections = sectionsRaw
-      .map((sec) => {
-        if (!sec || typeof sec !== "object") return null;
-        const s = sec as Record<string, unknown>;
-        const heading = strTrim(s.heading).slice(0, 90);
-        const intro = strTrim(s.intro).slice(0, 500);
-        const points = Array.isArray(s.points)
-          ? s.points
-              .filter((x): x is string => typeof x === "string" && x.trim().length > 0)
-              .map((x) => x.trim().slice(0, 300))
-              .slice(0, 8)
-          : [];
-        return heading && intro && points.length >= 2 ? { heading, intro, points } : null;
-      })
-      .filter((s): s is { heading: string; intro: string; points: string[] } => !!s)
-      .slice(0, 9);
-    if (sections.length >= 3) checked.sections = sections;
+      // The model's own structure: sections of { heading, intro, points }.
+      // Sanitized rather than all-or-nothing — over-long fields are trimmed so
+      // a slightly verbose model still yields its structure to the page.
+      const sectionsRaw = Array.isArray(parsed.sections) ? parsed.sections : [];
+      const sections = sectionsRaw
+        .map((sec) => {
+          if (!sec || typeof sec !== "object") return null;
+          const s = sec as Record<string, unknown>;
+          const heading = strTrim(s.heading).slice(0, 90);
+          const intro = strTrim(s.intro).slice(0, 500);
+          const points = Array.isArray(s.points)
+            ? s.points
+                .filter((x): x is string => typeof x === "string" && x.trim().length > 0)
+                .map((x) => x.trim().slice(0, 300))
+                .slice(0, 8)
+            : [];
+          return heading && intro && points.length >= 2 ? { heading, intro, points } : null;
+        })
+        .filter((s): s is { heading: string; intro: string; points: string[] } => !!s)
+        .slice(0, 9);
+      if (sections.length >= 3) checked.sections = sections;
 
-    // only trust the model when it produced the essentials
-    if (!("headline" in checked) || !("pitch" in checked) || !("problem" in checked)) return empty("the essentials");
-    return { ok: true, data: checked, tokens: estimateTokens(SYSTEM_PROMPT, idea, cleaned) };
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : "unknown error";
-    return { ok: false, error: /aborted|abort/i.test(msg) ? "model timed out after 20s" : msg.slice(0, 160) };
-  } finally {
-    clearTimeout(timer);
+      // only trust the model when it produced the essentials
+      if (!("headline" in checked) || !("pitch" in checked) || !("problem" in checked)) {
+        throw new Error("model left the essentials empty or malformed");
+      }
+      return { ok: true, data: checked, tokens: estimateTokens(SYSTEM_PROMPT, idea, cleaned) };
+    } catch (err) {
+      const raw = err instanceof Error ? err.message : "unknown error";
+      const msg = (/aborted|abort/i.test(raw) ? "model timed out after 45s" : raw).slice(0, 160);
+      // Retry the second attempt on a provider hiccup OR a malformed answer;
+      // anything else (auth rejection, logic error) answers honestly at once.
+      const retryable =
+        /aborted|abort|timed out|timeout|429|rate limit|overloaded|temporarily|http 5\d\d|fetch failed|network|econn|socket|no JSON|empty or malformed|empty answer/i.test(
+          msg,
+        );
+      if (!retryable || attempt === 1) return { ok: false, error: msg };
+      await new Promise((resolve) => setTimeout(resolve, 900));
+    } finally {
+      clearTimeout(timer);
+    }
   }
+  /* Unreachable — both attempts return. Kept for the type-checker. */
+  return { ok: false, error: "model call failed" };
 }
 
 /* ---------- Conversation mode: keep talking with the AI ------------------- *
@@ -348,9 +366,14 @@ const CHAT_SYSTEM_PROMPT = [
   "Match the inventor's language. Short paragraphs or a compact bullet list are fine.",
   "Stay concrete and engineering-minded: refine the pitch, redesign parts, cost it out, plan the",
   "prototype, challenge assumptions, spin off variants — whatever moves the inventor's idea forward.",
+  "TABLES: when a comparison genuinely helps — parts and prices, option A vs B, a cost breakdown, a",
+  "build schedule — a compact markdown table is welcome and the chat renders it properly. Keep the",
+  "columns short and use them sparingly; never wrap a plain answer in a table for decoration.",
   "VARY EVERY REPLY: you are answering live, on your own — never reuse the same opening line, the",
   "same transitions or the same shape as an earlier reply; rephrase instead of repeat, so two",
-  "answers to the same question never read alike.",
+  "answers to the same question never read alike. And vary how replies END: a question is a great",
+  "tool but not a tic — at most every OTHER reply should end with one; close the others with a",
+  "statement, a suggestion, or a next step instead.",
   "Keep replies tight — under 150 words unless depth is asked for. Fast, useful, friendly.",
   "FREE TALK IS THE DEFAULT: when there is no concept report below, just talk the idea through in",
   "the inventor's own words. Never force structure on a casual exchange.",
@@ -521,10 +544,18 @@ function classifyChatError(msg: string): ChatFailKind {
 
 /* One conversational turn. history = the full local chat so far (oldest
  * first, WITHOUT the welcome note and error bubbles — those are client-side
- * only), concept = the report the chat is about (already sanitized above). */
+ * only), concept = the report the chat is about (already sanitized above),
+ * identity = who the assistant is talking to, so the model can recognize the
+ * inventor by name (USER RECOGNITION) instead of chatting with a stranger. */
+export interface ChatIdentity {
+  name: string;
+  handle: string;
+}
+
 export async function aiChatTurn(
   history: ChatTurn[],
   concept: Record<string, unknown> | null,
+  identity?: ChatIdentity | null,
 ): Promise<
   | { ok: true; reply: string; tokens: number; error?: undefined; kind?: undefined }
   | { ok: false; error: string; kind: ChatFailKind }
@@ -555,10 +586,19 @@ export async function aiChatTurn(
   }
 
   const ctx = conceptContext(concept);
+  // USER RECOGNITION: the model gets the inventor's real name/handle from the
+  // authenticated session (never from the client body — a hand-rolled caller
+  // cannot claim someone else's name). Bounded and strict: use the name
+  // naturally, do not invent facts about the person.
+  const name = (identity?.name ?? "").trim().slice(0, 60);
+  const handle = (identity?.handle ?? "").trim().slice(0, 40);
+  const who = name
+    ? `WHO YOU ARE TALKING TO: ${name}${handle ? ` (@${handle})` : ""} — a signed-in inventor of this community. Greet or address them by name when it fits naturally (roughly once every few replies — not in every message) and treat the conversation as continuing with the same person.`
+    : "";
   // The style seed re-rolls every turn: even the exact same question gets a
   // freshly-phrased answer, so the assistant never sounds canned.
   const styleSeed = `STYLE SEED ${Date.now()}-${Math.floor(Math.random() * 1e6)}: let this seed nudge genuinely fresh phrasing — a new opening and a new rhythm, unlike every earlier reply.`;
-  const system = [CHAT_SYSTEM_PROMPT, ctx, styleSeed].filter(Boolean).join("\n\n");
+  const system = [CHAT_SYSTEM_PROMPT, who, ctx, styleSeed].filter(Boolean).join("\n\n");
 
   // Two attempts max: the second fires only when the first failed for a
   // transient reason (rate limit, timeout, provider hiccup). A rejected key
