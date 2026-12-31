@@ -96,7 +96,7 @@ async function rebuildWithoutForeignKeys(db: Client, table: string): Promise<voi
   );
 
   const info = await db.execute({ sql: `PRAGMA table_info(${table})` });
-  const cols = info.rows.map((r) => String((r as { name: string }).name));
+  const cols = info.rows.map((r) => String((r as unknown as { name: string }).name));
   if (cols.length === 0) return;
 
   await db.execute({ sql: `DROP TABLE IF EXISTS ${work}` });
@@ -580,7 +580,7 @@ async function run(db: Client): Promise<void> {
       sql: "INSERT INTO users (email, password_hash, email_verified) VALUES (?, ?, 1) RETURNING id",
       args: [ADMIN_EMAIL, hashPassword(adminDefaultPassword())],
     });
-    const adminId = String((inserted.rows[0] as { id: string }).id);
+    const adminId = String((inserted.rows[0] as unknown as { id: string }).id);
     await db.execute({
       sql: "INSERT INTO user_roles (user_id, role) VALUES (?, 'admin')",
       args: [adminId],
@@ -597,7 +597,7 @@ async function run(db: Client): Promise<void> {
   } else {
     // backfill the role/profile for deployments where the row predates the
     // controller feature
-    const adminId = String((existingAdmin.rows[0] as { id: string }).id);
+    const adminId = String((existingAdmin.rows[0] as unknown as { id: string }).id);
     await db.execute({
       sql: "INSERT INTO user_roles (user_id, role) VALUES (?, 'admin') ON CONFLICT(user_id, role) DO NOTHING",
       args: [adminId],
