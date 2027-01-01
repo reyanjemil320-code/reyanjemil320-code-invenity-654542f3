@@ -34,7 +34,12 @@ export async function fetchJson<T>(url: string, options?: RequestInit): Promise<
     } catch {
       /* keep default message */
     }
-    throw new Error(message);
+    // The HTTP status rides along on the error so callers can distinguish a
+    // transient failure (5xx — worth one quiet retry) from a definite one
+    // (401/429 — surface immediately).
+    const err = new Error(message) as Error & { status?: number };
+    err.status = res.status;
+    throw err;
   }
   return (await res.json()) as T;
 }
@@ -789,7 +794,7 @@ export async function fetchAiStatus(): Promise<{ configured: boolean; provider: 
 
 /* The signed-in inventor's OWN AI usage for the current month — powers the
    "AI usage" card on the profile page. The monthly limit is deliberately
-   enormous (2M tokens by default, AI_MONTHLY_TOKEN_LIMIT on the server); it
+   enormous (100M tokens by default, AI_MONTHLY_TOKEN_LIMIT on the server); it
    only trips after a runaway loop, and then the AI endpoints answer with a
    calm "limit reached — try again later" until the month rolls over. */
 export interface AiUsage {
@@ -805,6 +810,32 @@ export async function fetchAiUsage(): Promise<AiUsage> {
   // fetchAuth, not fetchJson: same Bearer-token reason as fetchAiStatus.
   const res = await fetchAuth<{ usage: AiUsage }>("/api/ai-usage");
   return res.usage;
+}
+
+/* ---------- AI account dashboard: the controller's network overview -------
+ * Same payload the admin "report" chat command builds, but as data: month
+ * totals, the last-14-days series and the top inventors. Served by the
+ * catch-all routes table (no extra serverless function — Hobby ceiling). */
+export interface AdminAiUsage {
+  month: string;
+  limit: number;
+  totals: {
+    calls: number;
+    tokens: number;
+    fails: number;
+    activeUsers: number;
+    reportCalls: number;
+    chatCalls: number;
+    reportCmdCalls: number;
+    monthTokens: number;
+    monthUsers: number;
+  };
+  byDay: { day: string; calls: number; tokens: number; fails: number }[];
+  topUsers: { user_id: string; label: string; calls: number; tokens: number; last_seen: string }[];
+}
+
+export async function fetchAdminAiUsage(): Promise<AdminAiUsage> {
+  return fetchAuth<AdminAiUsage>("/api/admin-ai-usage");
 }
 
 /* ---------- AI brainstorm ---------- */
@@ -832,6 +863,11 @@ export interface BrainstormConcept {
   challenges: string[];
   next_steps: string[];
   questions: string[];
+  // The invention-form fields: present on reports generated after the
+  // structured-posting upgrade; older drafts prefill from pitch/fallbacks.
+  use_case?: string;
+  industrial_application?: string;
+  current_milestone?: string;
   sections?: BrainstormSection[];
 }
 
