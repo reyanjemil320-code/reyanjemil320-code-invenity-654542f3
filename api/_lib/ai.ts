@@ -261,12 +261,18 @@ export async function aiConcept(
   // TWO attempts. The first attempt can fail for a transient reason (rate
   // limit, timeout, provider hiccup) or produce a malformed answer — both are
   // worth one fresh draw (the variation seed re-rolls). A rejected key never
-  // fixes itself, so that comes back honestly after one call. The 45s ceiling
-  // matches what a 4000-token report actually needs; the old 20s ceiling cut
-  // finished reports off mid-JSON and forced the template to answer instead.
+  // fixes itself, so that comes back honestly after one call.
+  //
+  // Ceilings respect brainstorm.ts's 60s maxDuration: 40s + 0.9s pause + 15s
+  // = 55.9s worst case, so the honest 502 always ships — the old 45s + 45s
+  // pair summed to 90.5s and a double timeout died at the kill switch with a
+  // bare 500. The report's client retries in a fresh function (C2), which is
+  // what buys a cold model its second, warm window.
+  const REPORT_ATTEMPT_CEILINGS = [40_000, 15_000] as const;
   for (let attempt = 0; attempt < 2; attempt++) {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 45_000);
+    const ceiling = REPORT_ATTEMPT_CEILINGS[attempt] ?? 40_000;
+    const timer = setTimeout(() => controller.abort(), ceiling);
     try {
       const text =
         provider === "google-gemini"
@@ -328,7 +334,9 @@ export async function aiConcept(
       return { ok: true, data: checked, tokens: estimateTokens(SYSTEM_PROMPT, idea, cleaned) };
     } catch (err) {
       const raw = err instanceof Error ? err.message : "unknown error";
-      const msg = (/aborted|abort/i.test(raw) ? "model timed out after 45s" : raw).slice(0, 160);
+      const msg = (/aborted|abort/i.test(raw)
+        ? `model timed out after ${Math.round(ceiling / 1000)}s`
+        : raw).slice(0, 160);
       // Retry the second attempt on a provider hiccup OR a malformed answer;
       // anything else (auth rejection, logic error) answers honestly at once.
       const retryable =
@@ -603,9 +611,18 @@ export async function aiChatTurn(
   // Two attempts max: the second fires only when the first failed for a
   // transient reason (rate limit, timeout, provider hiccup). A rejected key
   // does not fix itself, so that answer comes back honestly after one call.
+  //
+  // FIRST-PROMPT FIX, the server half: the ceilings are tuned to the
+  // function's 60s maxDuration — 30s + 0.5s pause + 26s = 56.5s, so even a
+  // double timeout still ships the honest JSON error instead of dying at the
+  // Vercel kill switch with a bare 500. The old 30s + 30s pair could breach
+  // 60s exactly on the cold-provider case; the client's automatic second
+  // send (a fresh function against a now-warm model) is the other half.
+  const CHAT_ATTEMPT_CEILINGS = [30_000, 26_000] as const;
   for (let attempt = 0; attempt < 2; attempt++) {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 30_000);
+    const ceiling = CHAT_ATTEMPT_CEILINGS[attempt] ?? 30_000;
+    const timer = setTimeout(() => controller.abort(), ceiling);
     try {
       const text =
         provider === "google-gemini"
@@ -622,10 +639,12 @@ export async function aiChatTurn(
       };
     } catch (err) {
       const raw = err instanceof Error ? err.message : "unknown error";
-      const msg = (/aborted|abort/i.test(raw) ? "model timed out after 30s" : raw).slice(0, 160);
+      const msg = (/aborted|abort/i.test(raw)
+        ? `model timed out after ${Math.round(ceiling / 1000)}s`
+        : raw).slice(0, 160);
       const kind = classifyChatError(msg);
       if (kind !== "transient" || attempt === 1) return { ok: false, error: msg, kind };
-      await new Promise((resolve) => setTimeout(resolve, 900));
+      await new Promise((resolve) => setTimeout(resolve, 500));
     } finally {
       clearTimeout(timer);
     }
